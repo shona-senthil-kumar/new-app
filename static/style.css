@@ -173,3 +173,6 @@ label.check input[type=checkbox] { display: inline-block; width: 17px; height: 1
 .finance-details { display: flex; flex-wrap: wrap; gap: 16px 28px; margin-top: 16px; }
 .finance-details dt { color: var(--muted); font-size: .87rem; }
 .finance-details dd { color: var(--accent); font: 1.42rem/1.4 Georgia, serif; overflow-wrap: anywhere; }
+
+.document-revision { flex-wrap: wrap; align-items: start; }
+.document-revision > span { min-width: 0; }

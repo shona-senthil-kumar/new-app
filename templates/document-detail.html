@@ -1,0 +1,29 @@
+{% extends "admin.html" %}
+{% block title %}{{ doc.title }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('documents', kind=kind, target_id=target_id) }}">{{ target.label }} · Documents</a>
+<header class="page-heading">
+  <div><p class="eyebrow">{{ doc.category }}</p><h1>{{ doc.title }}</h1></div>
+  {% if can_revise %}<a class="primary" href="{{ url_for('document_revision', doc_id=doc.id) }}">Add revision</a>{% endif %}
+</header>
+<section class="panel">
+  <h2>Revision history</h2>
+  <ul class="record-list task-history">
+  {% for entry in revisions %}
+    <li class="document-revision">
+      <span><strong>R{{ entry.revision }}{% if loop.first %} · Latest{% endif %}</strong>
+        <span class="task-meta">{{ entry.filename }} · {{ (entry.size / 1024) | round(1) }} KB</span>
+        <span class="task-meta">{{ entry.uploaded_at }} UTC · {{ entry.username or "Former account" }}</span>
+        {% if entry.note %}<span class="scope">{{ entry.note }}</span>{% endif %}
+      </span>
+      <span class="actions finance-actions">
+        {% if entry.mime_type in preview_types %}
+          <a class="quiet" href="{{ url_for('document_file', doc_id=doc.id, revision=entry.revision, preview=1) }}" target="_blank" rel="noopener" aria-label="Preview revision {{ entry.revision }} in a new tab">Preview</a>
+        {% endif %}
+        <a class="quiet" href="{{ url_for('document_file', doc_id=doc.id, revision=entry.revision) }}">Download</a>
+      </span>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endblock %}

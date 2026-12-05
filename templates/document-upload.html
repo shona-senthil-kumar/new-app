@@ -1,0 +1,32 @@
+{% extends "admin.html" %}
+{% from "_fields.html" import input, options, field_error %}
+{% block title %}{{ "New revision" if doc else "Upload document" }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('document_detail', doc_id=doc.id) if doc else url_for('documents', kind=kind, target_id=target_id) }}">{{ doc.title if doc else target.label }}</a>
+<header class="page-heading"><h1>{{ "New revision" if doc else "Upload document" }}</h1></header>
+<form method="post" enctype="multipart/form-data" class="panel edit-form">
+  <input type="hidden" name="form_token" value="{{ form_token }}">
+  {% if errors %}<p class="error" role="alert">Check the highlighted fields.</p>{% endif %}
+  <div class="form-grid">
+    {% if not doc %}
+      {{ input("title", "Document title", values, errors, required=true, max=140) }}
+      {{ options("category", "Category", categories, values, errors) }}
+    {% endif %}
+    <div class="full-width">
+      <label for="file">File</label>
+      <input id="file" name="file" type="file" required
+        accept="{{ '.pdf,.png,.jpg,.jpeg,.webp' if kind in ('payment', 'expense') else '.pdf,.png,.jpg,.jpeg,.webp,.dwg,.dxf,.docx,.xlsx,.csv' }}"
+        aria-describedby="file-help{% if errors.get('file') %} file-error{% endif %}"
+        {% if errors.get('file') %}aria-invalid="true"{% endif %}>
+      <small class="task-meta" id="file-help">Maximum 10 MB. {% if kind in ('payment', 'expense') %}PDF, PNG, JPEG, or WebP. UPI QR files must be images.{% else %}PDF, images, CAD drawings, Excel, Word, or CSV.{% endif %}</small>
+      {{ field_error("file", errors) }}
+    </div>
+    <div class="full-width">
+      <label for="note">Revision note</label>
+      <textarea id="note" name="note" rows="3" maxlength="1000">{{ values.get("note", "") }}</textarea>
+      {{ field_error("note", errors) }}
+    </div>
+  </div>
+  <button class="primary" type="submit">{{ "Upload revision" if doc else "Upload file" }}</button>
+</form>
+{% endblock %}

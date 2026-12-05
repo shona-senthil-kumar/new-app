@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta
 from functools import wraps
 import hashlib
 import hmac
+from io import BytesIO
 import os
 from pathlib import Path
 import re
@@ -11,7 +12,8 @@ import time
 from zoneinfo import ZoneInfo
 
 import click
-from flask import Flask, abort, g, redirect, render_template, request, url_for
+from flask import Flask, abort, g, redirect, render_template, request, send_file, url_for
+from werkzeug.utils import secure_filename
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
@@ -52,7 +54,7 @@ def init_database():
     connection.execute("BEGIN IMMEDIATE")
     try:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        migrations = ("001_auth.sql", "002_username.sql", "003_projects.sql", "004_work.sql", "005_finance.sql")
+        migrations = ("001_auth.sql", "002_username.sql", "003_projects.sql", "004_work.sql", "005_finance.sql", "006_documents.sql")
         for number, filename in enumerate(migrations, start=1):
             if number > version:
                 migration = Path(app.root_path) / "migrations" / filename
@@ -99,6 +101,8 @@ def create_admin(username, password):
 @app.before_request
 def protect_forms():
     if request.method == "POST":
+        if request.endpoint in ("document_upload", "document_revision"):
+            request.max_content_length = MAX_DOCUMENT_SIZE + 64 * 1024
         cookie = request.cookies.get("form_token", "")
         submitted = request.form.get("form_token", "")
         if not cookie or not hmac.compare_digest(cookie.encode(), submitted.encode()):
@@ -111,8 +115,9 @@ def secure_response(response):
         response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     )
     return response
 
@@ -576,6 +581,12 @@ def create_employee_login(employee_id, username, password):
     click.echo("Employee login linked.")
 
 
+def task_is_assigned(connection, task_id, account_id):
+    return connection.execute(
+        "SELECT 1 FROM tasks WHERE id = ? AND " + ASSIGNED_TO, (task_id, account_id),
+    ).fetchone() is not None
+
+
 def get_task(task_id):
     task = db().execute(TASK_SELECT + " WHERE tasks.id = ?", (task_id,)).fetchone()
     if task is None:
@@ -700,9 +711,7 @@ def task_detail(task_id):
     is_admin = account["role"] == "admin"
 
     def can_access():
-        return is_admin or connection.execute(
-            "SELECT 1 FROM tasks WHERE id = ? AND " + ASSIGNED_TO, (task_id, account["id"]),
-        ).fetchone() is not None
+        return is_admin or task_is_assigned(connection, task_id, account["id"])
 
     if not can_access():
         abort(404)
@@ -899,3 +908,239 @@ def finance_form(kind, entry_id=None):
     return page("finance-form.html", account=g.account, kind=kind, heading=heading, entry_id=entry_id,
                 values=values, errors=errors, projects=projects_by_id, milestones=milestones,
                 date_field=date_field, modes=MODES, categories=EXPENSE_CATEGORIES, milestone_kinds=MILESTONE_KINDS), 422 if errors else 200
+
+
+MAX_DOCUMENT_SIZE = 10 * 1024 * 1024
+PROJECT_DOCUMENT_TYPES = (
+    "Architectural drawing", "Structural drawing", "BOQ or estimate", "Quotation",
+    "Agreement", "Invoice", "Payment receipt", "Site photo", "Approval", "Other",
+)
+DOCUMENT_TYPES = {
+    "project": PROJECT_DOCUMENT_TYPES,
+    "task": ("Reference drawing", "Deliverable", "Other"),
+    "payment": ("Payment receipt", "UPI QR"),
+    "expense": ("Invoice", "Expense receipt"),
+}
+DOCUMENT_TARGETS = {
+    "task": ("tasks", "title"),
+    "payment": ("payments", "received_on"),
+    "expense": ("expenses", "description"),
+}
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+PREVIEW_TYPES = (*IMAGE_TYPES.values(), "application/pdf")
+DOWNLOAD_EXTENSIONS = (".dwg", ".dxf", ".docx", ".xlsx", ".csv")
+
+
+def document_target(connection, kind, target_id, account):
+    if kind not in DOCUMENT_TYPES or (account["role"] != "admin" and kind != "task"):
+        abort(404)
+    if kind == "project":
+        project = get_project(target_id)
+        return {"project_id": target_id, "label": project["name"]}
+    table, label = DOCUMENT_TARGETS[kind]
+    row = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (target_id,)).fetchone()
+    if row is None or (kind == "task" and account["role"] != "admin"
+                       and not task_is_assigned(connection, target_id, account["id"])):
+        abort(404)
+    return {"project_id": row["project_id"], "label": row[label]}
+
+
+def document_categories(kind, account):
+    return ("Deliverable",) if account["role"] != "admin" else DOCUMENT_TYPES[kind]
+
+
+def document_scope(doc):
+    for kind in ("task", "payment", "expense"):
+        if doc[f"{kind}_id"] is not None:
+            return kind, doc[f"{kind}_id"]
+    return "project", doc["project_id"]
+
+
+def get_document(connection, doc_id, account):
+    doc = connection.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    if doc is None:
+        abort(404)
+    if account["role"] != "admin" and (doc["task_id"] is None
+            or not task_is_assigned(connection, doc["task_id"], account["id"])):
+        abort(404)
+    return doc
+
+
+def may_revise(doc, account):
+    return account["role"] == "admin" or (doc["created_by"] == account["id"] and doc["category"] == "Deliverable")
+
+
+def valid_document_file(category, upload, errors):
+    if upload is None or not upload.filename:
+        errors["file"] = "Choose a file to upload."
+        return None
+    name = secure_filename(upload.filename)
+    extension = Path(name).suffix.lower()
+    content = upload.stream.read(MAX_DOCUMENT_SIZE + 1)
+    if not 0 < len(content) <= MAX_DOCUMENT_SIZE:
+        errors["file"] = "Choose a nonempty file no larger than 10 MB."
+        return None
+    signatures = {
+        ".png": content.startswith(b"\x89PNG\r\n\x1a\n"),
+        ".jpg": content.startswith(b"\xff\xd8\xff"),
+        ".jpeg": content.startswith(b"\xff\xd8\xff"),
+        ".webp": content.startswith(b"RIFF") and content[8:12] == b"WEBP",
+        ".pdf": content.startswith(b"%PDF-"),
+    }
+    mime_type = IMAGE_TYPES.get(extension, "application/pdf" if extension == ".pdf" else "application/octet-stream")
+    if category == "UPI QR" and extension not in IMAGE_TYPES:
+        errors["file"] = "Upload a PNG, JPEG, or WebP image for a UPI QR."
+    elif extension in signatures and not signatures[extension]:
+        errors["file"] = "The file contents do not match the selected file type."
+    elif extension not in signatures and (extension not in DOWNLOAD_EXTENSIONS
+            or category in (*DOCUMENT_TYPES["payment"], *DOCUMENT_TYPES["expense"])):
+        errors["file"] = "Select a supported file type for this category."
+    if errors.get("file"):
+        return None
+    return name[-180:], mime_type, content
+
+
+@app.get("/documents")
+@app.get("/documents/<kind>/<int:target_id>")
+def documents(kind=None, target_id=None):
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    connection = db()
+    target = document_target(connection, kind, target_id, account) if kind else None
+    if target is None and account["role"] != "admin":
+        abort(403)
+    selected_project = request.args.get("project", type=int)
+    if target is None and selected_project is not None:
+        return redirect(url_for("documents", kind="project", target_id=selected_project))
+    categories = DOCUMENT_TYPES[kind] if kind else sorted({label for labels in DOCUMENT_TYPES.values() for label in labels})
+    category = request.args.get("category", "")
+    category = category if category in categories else ""
+    predicate, params = "", ()
+    if kind:
+        predicate = f" AND d.{kind}_id = ?"
+        params = (target_id,)
+    rows = connection.execute(
+        """SELECT d.*, p.name AS project_name,
+                  (SELECT MAX(revision) FROM document_revisions WHERE document_id = d.id) AS latest_revision
+           FROM documents d LEFT JOIN projects p ON p.id = d.project_id
+           WHERE (? = '' OR d.category = ?)""" + predicate + " ORDER BY d.id DESC",
+        (category, category, *params),
+    ).fetchall()
+    projects = connection.execute("SELECT id, name FROM projects ORDER BY name, id").fetchall() if not kind else []
+    return page("documents.html", account=account, documents=rows, projects=projects,
+                categories=categories, category=category, target=target, kind=kind, target_id=target_id)
+
+
+@app.route("/documents/<kind>/<int:target_id>/upload", methods=["GET", "POST"])
+def document_upload(kind, target_id):
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    connection = db()
+    target = document_target(connection, kind, target_id, account)
+    return upload_revision(connection, account, kind, target_id, target)
+
+
+@app.route("/documents/<int:doc_id>/revisions/new", methods=["GET", "POST"])
+def document_revision(doc_id):
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    connection = db()
+    doc = get_document(connection, doc_id, account)
+    if not may_revise(doc, account):
+        abort(403)
+    kind, target_id = document_scope(doc)
+    target = document_target(connection, kind, target_id, account)
+    return upload_revision(connection, account, kind, target_id, target, doc)
+
+
+def upload_revision(connection, account, kind, target_id, target, doc=None):
+    categories = document_categories(kind, account)
+    values, errors = {}, {}
+    if request.method == "POST":
+        fields = {"note": ("a revision note", 1000, False)}
+        if doc is None:
+            fields |= {"title": ("a title", 140, True), "category": ("a category", 80, True)}
+        values, errors = record_form(fields)
+        category = doc["category"] if doc else values["category"]
+        if category not in categories:
+            errors["category"] = "Select a category."
+        upload = valid_document_file(category, request.files.get("file"), errors)
+        if not errors:
+            name, mime_type, content = upload
+            try:
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    # Recheck task assignment after taking the write lock.
+                    document_target(connection, kind, target_id, account)
+                    if doc is None:
+                        context_ids = tuple(target_id if kind == key else None for key in ("task", "payment", "expense"))
+                        doc_id = connection.execute(
+                            """INSERT INTO documents (project_id, task_id, payment_id, expense_id, title, category, created_by)
+                               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                            (target["project_id"], *context_ids, values["title"], category, account["id"]),
+                        ).lastrowid
+                    else:
+                        doc_id = doc["id"]
+                    connection.execute(
+                        """INSERT INTO document_revisions
+                           (document_id, revision, filename, mime_type, sha256, content, note, uploaded_by)
+                           SELECT ?, COALESCE(MAX(revision), 0) + 1, ?, ?, ?, ?, ?, ?
+                           FROM document_revisions WHERE document_id = ?""",
+                        (doc_id, name, mime_type, hashlib.sha256(content).hexdigest(), content, values["note"],
+                         account["id"], doc_id),
+                    )
+                    connection.execute("INSERT INTO audit_log (account_id, event) VALUES (?, 'Document revision uploaded')",
+                                       (account["id"],))
+            except sqlite3.IntegrityError as error:
+                if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
+                    raise
+                if doc is None:
+                    errors["title"] = "This category already has a document with that title. Open it to add a revision."
+                else:
+                    errors["file"] = "This file already exists in the revision history."
+            else:
+                return redirect(url_for("document_detail", doc_id=doc_id), code=303)
+    return page("document-upload.html", account=account, kind=kind, target_id=target_id, target=target,
+                categories=categories, doc=doc, values=values, errors=errors), 422 if errors else 200
+
+
+@app.get("/documents/<int:doc_id>")
+def document_detail(doc_id):
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    connection = db()
+    doc = get_document(connection, doc_id, account)
+    kind, target_id = document_scope(doc)
+    target = document_target(connection, kind, target_id, account)
+    revisions = connection.execute(
+        """SELECT r.revision, r.filename, r.mime_type, r.note, r.uploaded_at, length(r.content) AS size,
+                  a.username FROM document_revisions r LEFT JOIN accounts a ON a.id = r.uploaded_by
+           WHERE r.document_id = ? ORDER BY r.revision DESC""",
+        (doc_id,),
+    ).fetchall()
+    return page("document-detail.html", account=account, doc=doc, kind=kind, target_id=target_id,
+                target=target, revisions=revisions, can_revise=may_revise(doc, account), preview_types=PREVIEW_TYPES)
+
+
+@app.get("/documents/<int:doc_id>/revisions/<int:revision>/file")
+def document_file(doc_id, revision):
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    connection = db()
+    get_document(connection, doc_id, account)
+    entry = connection.execute(
+        "SELECT filename, mime_type, content FROM document_revisions WHERE document_id = ? AND revision = ?",
+        (doc_id, revision),
+    ).fetchone()
+    if entry is None:
+        abort(404)
+    preview = request.args.get("preview") == "1" and entry["mime_type"] in PREVIEW_TYPES
+    response = send_file(BytesIO(entry["content"]), mimetype=entry["mime_type"] if preview else "application/octet-stream",
+                         download_name=entry["filename"], as_attachment=not preview, conditional=False)
+    response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'; frame-ancestors 'none'"
+    return response

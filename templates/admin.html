@@ -10,6 +10,7 @@
       <a href="{{ url_for('clients') }}"{% if request.endpoint in ('clients', 'client_form') %} aria-current="page"{% endif %}>Clients</a>
       <a href="{{ url_for('employees') }}"{% if request.endpoint in ('employees', 'employee_form') %} aria-current="page"{% endif %}>Employees</a>
       <a href="{{ url_for('finance') }}"{% if request.endpoint in ('finance', 'finance_form') %} aria-current="page"{% endif %}>Finance</a>
+      <a href="{{ url_for('documents') }}"{% if request.endpoint.startswith('document') %} aria-current="page"{% endif %}>Documents</a>
       {% if request.endpoint == 'dashboard' %}
       <a href="#deadlines">Deadlines</a>
       <a href="#activity">Account activity</a>

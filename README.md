@@ -30,7 +30,7 @@ The first migration creates accounts, expiring sessions, sign-in attempt counter
 3. **Clients and projects** — Register and edit clients and projects, filter the project list, and review project metrics and scheduled completions.
 4. **Employees and tasks** — Add employee profiles, project tasks and subtasks, assignments, task history, and the employee workspace.
 5. **Finances and expenses** — Schedule advances and milestones, record partial receipts and expenses, and review project and company totals.
-6. **Documents** — Add uploads, secure downloads, and revision history.
+6. **Documents** — Organize private uploads by project, task, payment, and expense with revision history.
 7. **Search, reminders, reports, and backups** — Add role-aware search, notifications, exports, and tested backup and restore.
 
 ## Employee sign-in
@@ -40,3 +40,7 @@ Add the employee profile in the dashboard first. On deployments intended for emp
 ## Financial totals
 
 TREF stores INR amounts as integer paise. Project contract balance is contract value minus payments received. The company outstanding figure sums positive balances across projects with a contract value. Unallocated payments reduce the contract balance, and milestone balances only use payments linked to that milestone. Net cash is recorded receipts minus recorded expenses. When no project is selected on an expense, it counts as company overhead.
+
+## Document storage
+
+Uploads are limited to 10 MB per file and stored with revision metadata in the SQLite database. Back up the database using SQLite’s backup API or another consistent SQLite backup method. PDF and raster images offer inline preview. CAD and office files are available as downloads. Only administrators can access project and finance documents. Assigned employees can access files on their assigned tasks and upload deliverables and revisions to their own deliverables.

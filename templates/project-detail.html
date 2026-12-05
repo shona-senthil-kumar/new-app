@@ -5,7 +5,10 @@
 <a class="back-link" href="{{ url_for('projects') }}">← All projects</a>
 <header class="page-heading">
   <div><p class="eyebrow">{{ project.id | project_code }}</p><h1>{{ project.name }}</h1></div>
-  <a class="primary" href="{{ url_for('project_form', project_id=project.id) }}">Edit project</a>
+  <div class="actions finance-actions">
+    <a class="quiet" href="{{ url_for('documents', kind='project', target_id=project.id) }}">Project documents</a>
+    <a class="primary" href="{{ url_for('project_form', project_id=project.id) }}">Edit project</a>
+  </div>
 </header>
 <div class="dashboard-grid">
   <section class="panel">

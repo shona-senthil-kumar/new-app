@@ -7,10 +7,13 @@
 <a class="back-link" href="{{ url_for('project_detail', project_id=task.project_id) if admin else url_for('my_tasks') }}">{{ task.project_name if admin else "My tasks" }}</a>
 <header class="page-heading">
   <div><p class="eyebrow">{{ "TASK-%05d" | format(task.id) }}</p><h1>{{ task.title }}</h1></div>
-  {% if admin %}
-  <div class="actions"><a class="primary" href="{{ url_for('task_form', task_id=task.id) }}">Edit task</a>
-    <a class="quiet" href="{{ url_for('task_form', project_id=task.project_id, parent=task.id) }}">Add subtask</a></div>
-  {% endif %}
+  <div class="actions finance-actions">
+    <a class="quiet" href="{{ url_for('documents', kind='task', target_id=task.id) }}">Task files</a>
+    {% if admin %}
+    <a class="primary" href="{{ url_for('task_form', task_id=task.id) }}">Edit task</a>
+    <a class="quiet" href="{{ url_for('task_form', project_id=task.project_id, parent=task.id) }}">Add subtask</a>
+    {% endif %}
+  </div>
 </header>
 <div class="dashboard-grid">
   <section class="panel">

@@ -64,7 +64,7 @@
         <td>{{ item.received_on }}</td><td>{{ item.amount_paise | money }}</td>
         <td>{{ item.mode }}{% if item.reference %}<small>{{ item.reference }}</small>{% endif %}
           {% if item.upi_id %}<small>{{ item.upi_id }}</small>{% endif %}</td>
-        <td><a href="{{ url_for('finance_form', kind='payment', entry_id=item.id) }}">Edit</a></td></tr>
+        <td><a href="{{ url_for('finance_form', kind='payment', entry_id=item.id) }}">Edit</a><br><a href="{{ url_for('documents', kind='payment', target_id=item.id) }}">Attachments</a></td></tr>
     {% endfor %}</tbody></table>
   </div>
   {% else %}<p class="empty">No payments match this view.</p>{% endif %}
@@ -78,7 +78,7 @@
       <tr><th scope="row">{{ item.description }}<small>{{ item.project_name or "Company overhead" }} · {{ item.category }}</small></th>
         <td>{{ item.spent_on }}</td><td>{{ item.amount_paise | money }}</td>
         <td>{{ item.payee }} · {{ item.mode }}{% if item.reference %}<small>{{ item.reference }}</small>{% endif %}</td>
-        <td><a href="{{ url_for('finance_form', kind='expense', entry_id=item.id) }}">Edit</a></td></tr>
+        <td><a href="{{ url_for('finance_form', kind='expense', entry_id=item.id) }}">Edit</a><br><a href="{{ url_for('documents', kind='expense', target_id=item.id) }}">Attachments</a></td></tr>
     {% endfor %}</tbody></table>
   </div>
   {% else %}<p class="empty">No expenses match this view.</p>{% endif %}
