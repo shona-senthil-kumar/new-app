@@ -136,13 +136,13 @@ def current_account():
 
 @app.route("/")
 def index():
-    return redirect(url_for("workspace" if current_account() else "sign_in"))
+    return redirect(url_for("dashboard" if current_account() else "sign_in"))
 
 
 @app.route("/sign-in", methods=["GET", "POST"])
 def sign_in():
     if current_account():
-        return redirect(url_for("workspace"))
+        return redirect(url_for("dashboard"))
     if request.method == "GET":
         return page("sign-in.html")
 
@@ -177,7 +177,7 @@ def sign_in():
         connection.execute("INSERT INTO sessions VALUES (?, ?, ?)", (digest(token), account["id"], now + LIFETIME))
         connection.execute("DELETE FROM login_attempts WHERE address = ?", (address,))
         connection.execute("INSERT INTO audit_log (account_id, event) VALUES (?, 'signed_in')", (account["id"],))
-    response = redirect(url_for("workspace"), code=303)
+    response = redirect(url_for("dashboard"), code=303)
     response.set_cookie(
         "workspace_session", token, max_age=LIFETIME,
         secure=SECURE_COOKIES, httponly=True, samesite="Lax",
@@ -187,6 +187,11 @@ def sign_in():
 
 @app.get("/workspace")
 def workspace():
+    return redirect(url_for("dashboard" if current_account() else "sign_in"))
+
+
+@app.get("/dashboard")
+def dashboard():
     account = current_account()
     if account is None:
         return redirect(url_for("sign_in"))
