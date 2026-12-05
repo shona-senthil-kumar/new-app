@@ -1,6 +1,6 @@
-# Datum
+# TREF
 
-Datum is a private workspace for a design and construction company. The first checkpoint implements email and password authentication, a signed-in landing page, and database initialization.
+TREF is a private workspace for a design and construction company. The first checkpoint implements username and password authentication, a signed-in landing page, and database initialization.
 
 ## Run locally
 
@@ -15,16 +15,18 @@ flask --app app create-admin
 APP_SECURE_COOKIES=0 waitress-serve --listen=127.0.0.1:3000 app:app
 ```
 
-Open http://127.0.0.1:3000. The administrator command prompts for your email and a password of at least 12 characters. You can run database initialization again without clearing existing records.
+Open http://127.0.0.1:3000. The administrator command prompts for your username and a password of at least 10 characters. You can run database initialization again without clearing existing records.
 
 For an HTTPS deployment, leave secure cookies enabled. Run behind a TLS-terminating reverse proxy and give the application persistent storage via `APP_DATABASE`, which should be an absolute path to a database file. Initialize the database and create an administrator on that host before signing in. When deploying behind a proxy, configure per-client login rate limiting at the proxy. The application's fallback uses the connection address.
+
+Set `APP_OWNER_USERNAME` to the administrator username before launching the server to restrict the deployment to that account.
 
 ## Database and delivery plan
 
 The first migration creates accounts, expiring sessions, sign-in attempt counters, and audit events. Passwords use scrypt hashes. The database stores session token hashes and a session expires after eight hours. Sign-out removes its session record.
 
 1. **Authentication and database** — Sign-in, sign-out, administrator creation, account roles, protected workspace, and audit history.
-2. **Dashboard and navigation** — Build the admin dashboard shell and empty states.
+2. **Dashboard and navigation** — Protected admin overview, dashboard sections, and empty states.
 3. **Clients and projects** — Add clients, projects, and project detail pages.
 4. **Employees and tasks** — Connect employee profiles to accounts, add assignments and review history, and build the employee workspace.
 5. **Finances and expenses** — Add milestones, payments, expenses, and project totals.

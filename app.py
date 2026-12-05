@@ -16,6 +16,7 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 DATABASE = Path(os.environ.get("APP_DATABASE", Path(app.instance_path) / "workspace.sqlite3"))
 SECURE_COOKIES = os.environ.get("APP_SECURE_COOKIES", "1") != "0"
+OWNER_USERNAME = os.environ.get("APP_OWNER_USERNAME", "").strip().lower()
 LIFETIME = 8 * 60 * 60
 DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(32))
 
@@ -48,12 +49,14 @@ def init_database():
     connection.execute("BEGIN IMMEDIATE")
     try:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version == 0:
-            migration = Path(app.root_path) / "migrations" / "001_auth.sql"
-            for statement in migration.read_text().split(";"):
-                if statement.strip():
-                    connection.execute(statement)
-            connection.execute("PRAGMA user_version = 1")
+        migrations = ("001_auth.sql", "002_username.sql")
+        for number, filename in enumerate(migrations, start=1):
+            if number > version:
+                migration = Path(app.root_path) / "migrations" / filename
+                for statement in migration.read_text().split(";"):
+                    if statement.strip():
+                        connection.execute(statement)
+                connection.execute(f"PRAGMA user_version = {number}")
         connection.commit()
     except Exception:
         connection.rollback()
@@ -62,29 +65,31 @@ def init_database():
 
 
 @app.cli.command("create-admin")
-@click.option("--email", prompt=True)
+@click.option("--username", prompt=True)
 @click.password_option()
-def create_admin(email, password):
+def create_admin(username, password):
     """Create an administrator account using a hidden password prompt."""
-    email = email.strip().lower()
-    if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
-        raise click.ClickException("Enter a valid email address.")
-    if not 12 <= len(password) <= 128:
-        raise click.ClickException("Use a password between 12 and 128 characters.")
+    username = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{2,63}", username):
+        raise click.ClickException("Use 3–64 letters, numbers, periods, underscores, or hyphens.")
+    if OWNER_USERNAME and username != OWNER_USERNAME:
+        raise click.ClickException("This deployment is restricted to its configured owner.")
+    if not 10 <= len(password) <= 128:
+        raise click.ClickException("Use a password between 10 and 128 characters.")
     password_hash = generate_password_hash(password)
     connection = db()
     try:
         with connection:
             cursor = connection.execute(
-                "INSERT INTO accounts (email, password_hash, role) VALUES (?, ?, 'admin')",
-                (email, password_hash),
+                "INSERT INTO accounts (username, password_hash, role) VALUES (?, ?, 'admin')",
+                (username, password_hash),
             )
             connection.execute(
                 "INSERT INTO audit_log (account_id, event) VALUES (?, 'admin_created')",
                 (cursor.lastrowid,),
             )
     except sqlite3.IntegrityError as error:
-        raise click.ClickException("An account already uses that email.") from error
+        raise click.ClickException("An account already uses that username.") from error
     click.echo("Administrator created.")
 
 
@@ -121,10 +126,11 @@ def current_account():
     if not token:
         return None
     return db().execute(
-        """SELECT accounts.id, accounts.email, accounts.role
+        """SELECT accounts.id, accounts.username, accounts.role
            FROM sessions JOIN accounts ON accounts.id = sessions.account_id
-           WHERE token_hash = ? AND expires_at > ? AND accounts.active = 1""",
-        (digest(token), int(time.time())),
+           WHERE token_hash = ? AND expires_at > ? AND accounts.active = 1
+             AND (? = '' OR accounts.username = ?)""",
+        (digest(token), int(time.time()), OWNER_USERNAME, OWNER_USERNAME),
     ).fetchone()
 
 
@@ -140,7 +146,7 @@ def sign_in():
     if request.method == "GET":
         return page("sign-in.html")
 
-    email = request.form.get("email", "").strip().lower()[:254]
+    username = request.form.get("username", "").strip().lower()[:254]
     password = request.form.get("password", "")
     connection = db()
     now = int(time.time())
@@ -154,14 +160,16 @@ def sign_in():
             (address, now + 15 * 60),
         ).fetchone()[0]
     if attempt > 10:
-        return page("sign-in.html", email=email, error="Too many attempts. Try again in 15 minutes."), 429
+        return page("sign-in.html", username=username, error="Too many attempts. Try again in 15 minutes."), 429
 
     account = connection.execute(
-        "SELECT id, password_hash FROM accounts WHERE email = ? AND active = 1", (email,)
+        """SELECT id, password_hash FROM accounts WHERE username = ? AND active = 1
+           AND (? = '' OR username = ?)""",
+        (username, OWNER_USERNAME, OWNER_USERNAME),
     ).fetchone()
     password_hash = account["password_hash"] if account else DUMMY_HASH
     if len(password) > 128 or not check_password_hash(password_hash, password) or not account:
-        return page("sign-in.html", email=email, error="Check your email and password and try again."), 401
+        return page("sign-in.html", username=username, error="Check your username and password and try again."), 401
 
     token = secrets.token_urlsafe(32)
     with connection:
@@ -182,7 +190,14 @@ def workspace():
     account = current_account()
     if account is None:
         return redirect(url_for("sign_in"))
-    return page("workspace.html", account=account)
+    if account["role"] != "admin":
+        abort(403)
+    activity = db().execute(
+        """SELECT event, created_at FROM audit_log WHERE account_id = ?
+           ORDER BY id DESC LIMIT 5""",
+        (account["id"],),
+    ).fetchall()
+    return page("workspace.html", account=account, activity=activity)
 
 
 @app.post("/sign-out")

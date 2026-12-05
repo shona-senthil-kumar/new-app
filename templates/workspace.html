@@ -1,16 +1,70 @@
 {% extends "base.html" %}
-{% block title %}Workspace{% endblock %}
+{% block title %}Dashboard{% endblock %}
 {% block body %}
-<main class="workspace">
-  <header><div class="brand"><span class="mark" aria-hidden="true"></span>Datum</div>
-    <form method="post" action="{{ url_for('sign_out') }}">
-      <input type="hidden" name="form_token" value="{{ form_token }}">
-      <button type="submit">Sign out</button>
-    </form>
-  </header>
-  <section class="welcome">
-    <h1>Your workspace</h1>
-    <p>Signed in as <strong>{{ account.email }}</strong> ({{ account.role | capitalize }}).</p>
-  </section>
-</main>
+<div class="dashboard">
+  <aside class="sidebar">
+    {% include "_brand.html" %}
+    <nav aria-label="Dashboard">
+      <a href="#overview" aria-current="page">Overview</a>
+      <a href="#projects">Projects</a>
+      <a href="#deadlines">Deadlines</a>
+      <a href="#activity">Account activity</a>
+    </nav>
+    <div class="identity"><span class="avatar" aria-hidden="true">{{ account.username[0] | upper }}</span>
+      <span><strong>{{ account.username }}</strong><small>Administrator</small></span>
+    </div>
+  </aside>
+  <main class="content" id="overview">
+    <header class="toolbar">
+      <span class="eyebrow">Company workspace</span>
+      <div class="actions">
+        <button class="quiet" data-theme-toggle type="button">Light mode</button>
+        <form method="post" action="{{ url_for('sign_out') }}">
+          <input type="hidden" name="form_token" value="{{ form_token }}">
+          <button class="quiet" type="submit">Sign out</button>
+        </form>
+      </div>
+    </header>
+    <section class="dashboard-hero">
+      <p class="eyebrow">Design &amp; construction</p>
+      <h1>Dashboard</h1>
+      <p>Project delivery, deadlines, and company finances.</p>
+    </section>
+    <dl class="metrics">
+      {% for label, description in [
+        ("Active projects", "Projects"),
+        ("Tasks due", "Work allocation"),
+        ("Payments received", "Finance"),
+        ("Outstanding balance", "Finance")
+      ] %}
+        <div class="metric">
+          <dt>{{ label }}</dt>
+          <dd class="metric-value" aria-label="Data unavailable">—</dd>
+          <dd class="metric-source">{{ description }} · awaiting setup</dd>
+        </div>
+      {% endfor %}
+    </dl>
+    <div class="dashboard-grid">
+      <section class="panel" id="projects">
+        <h2>Project overview</h2>
+        <div class="empty"><p>Project registration is the next build step.</p></div>
+      </section>
+      <section class="panel" id="deadlines">
+        <h2>Upcoming deadlines</h2>
+        <div class="empty"><p>Task and payment deadlines will appear once those modules are connected.</p></div>
+      </section>
+      <section class="panel activity" id="activity">
+        <h2>Account activity</h2>
+        {% set events = {"signed_in": "Signed in", "signed_out": "Signed out", "admin_created": "Administrator account created"} %}
+        <ul>
+          {% for entry in activity %}
+            <li><span>{{ events.get(entry.event, entry.event) }}</span><time datetime="{{ entry.created_at | replace(' ', 'T') }}Z">{{ entry.created_at }} UTC</time></li>
+          {% else %}
+            <li>No account activity yet.</li>
+          {% endfor %}
+        </ul>
+      </section>
+    </div>
+  </main>
+</div>
 {% endblock %}
