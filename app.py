@@ -52,7 +52,7 @@ def init_database():
     connection.execute("BEGIN IMMEDIATE")
     try:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        migrations = ("001_auth.sql", "002_username.sql", "003_projects.sql", "004_work.sql")
+        migrations = ("001_auth.sql", "002_username.sql", "003_projects.sql", "004_work.sql", "005_finance.sql")
         for number, filename in enumerate(migrations, start=1):
             if number > version:
                 migration = Path(app.root_path) / "migrations" / filename
@@ -240,9 +240,16 @@ def dashboard():
         ((today + timedelta(days=30)).isoformat(),),
     ).fetchall()
     employee_count = db().execute("SELECT COUNT(*) FROM employees").fetchone()[0]
+    finances = finance_totals(db(), today)
+    payment_deadlines = db().execute(
+        """SELECT m.*, p.name AS project_name FROM milestone_balances m JOIN projects p ON p.id = m.project_id
+           WHERE m.due > 0 AND m.due_on <= ? ORDER BY m.due_on, m.id LIMIT 5""",
+        ((today + timedelta(days=30)).isoformat(),),
+    ).fetchall()
     return page("workspace.html", account=account, activity=activity, totals=totals,
                 recent=recent, deadlines=deadlines, contract_total=contract_total,
-                work_counts=work_counts, due_tasks=due_tasks, employee_count=employee_count)
+                work_counts=work_counts, due_tasks=due_tasks, employee_count=employee_count,
+                finances=finances, payment_deadlines=payment_deadlines)
 
 
 @app.post("/sign-out")
@@ -276,8 +283,8 @@ def project_code(project_id):
 def money(paise):
     if paise is None:
         return "—"
-    rupees, remainder = divmod(paise, 100)
-    return f"₹{rupees:,}.{remainder:02d}"
+    rupees, remainder = divmod(abs(paise), 100)
+    return f"{'-' if paise < 0 else ''}₹{rupees:,}.{remainder:02d}"
 
 
 def record_form(fields):
@@ -373,7 +380,8 @@ def get_project(project_id):
 def project_detail(project_id):
     project = get_project(project_id)
     tasks = db().execute(TASK_SELECT + " WHERE project_id = ? ORDER BY tasks.id", (project_id,)).fetchall()
-    return page("project-detail.html", account=g.account, project=project, tasks=tasks)
+    finances = db().execute("SELECT * FROM project_finance WHERE project_id = ?", (project_id,)).fetchone()
+    return page("project-detail.html", account=g.account, project=project, tasks=tasks, finances=finances)
 
 
 def validate_project(values, errors, clients_by_id):
@@ -388,13 +396,7 @@ def validate_project(values, errors, clients_by_id):
     if (values["start_date"] and values["expected_end_date"]
             and values["start_date"] > values["expected_end_date"]):
         errors.setdefault("expected_end_date", "Choose a date on or after the start date.")
-    amount = values["contract_amount"]
-    if amount and not re.fullmatch(r"[0-9]{1,12}(\.[0-9]{1,2})?", amount):
-        errors["contract_amount"] = "Enter an amount with up to two decimal places."
-    elif amount:
-        rupees, _, fraction = amount.partition(".")
-        return int(rupees) * 100 + int(fraction.ljust(2, "0"))
-    return None
+    return parse_amount(values, errors, "contract_amount")
 
 
 @app.route("/projects/new", methods=["GET", "POST"])
@@ -738,3 +740,162 @@ def task_detail(task_id):
     return page("task-detail.html", account=account, task=task, history=history, subtasks=subtasks,
                 assignees=task_assignees(task_id) if is_admin else [], values=values, errors=errors,
                 employee_statuses=EMPLOYEE_STATUSES, today=company_today().isoformat()), 422 if errors else 200
+
+
+MODES = ("UPI", "Bank transfer", "Cash", "Cheque", "Card", "Other")
+EXPENSE_CATEGORIES = (
+    "Employee payments", "Consultants", "Contractors", "Travel", "Materials",
+    "Software", "Office expenses", "Miscellaneous",
+)
+MILESTONE_KINDS = ("Advance", "Milestone")
+FINANCE_RECORDS = {
+    "milestone": ("payment_milestones", "Payment milestone", "due_on", ("label", "kind")),
+    "payment": ("payments", "Payment received", "received_on", ("milestone_id", "mode", "reference", "upi_id")),
+    "expense": ("expenses", "Expense", "spent_on", ("category", "description", "payee", "mode", "reference")),
+}
+FINANCE_FIELDS = {
+    "label": ("a label", 120, True), "kind": ("a milestone type", 16, True),
+    "category": ("a category", 32, True), "description": ("a description", 1000, True),
+    "payee": ("a payee", 120, True), "mode": ("a payment mode", 20, True),
+    "reference": ("a reference", 120, False), "upi_id": ("a UPI ID", 100, False),
+    "milestone_id": ("a milestone", 20, False),
+}
+
+
+def parse_amount(values, errors, field, positive=False):
+    amount = values[field]
+    if not amount:
+        return None
+    if not re.fullmatch(r"[0-9]{1,12}(\.[0-9]{1,2})?", amount):
+        errors[field] = "Enter an amount with up to two decimal places."
+        return None
+    rupees, _, fraction = amount.partition(".")
+    paise = int(rupees) * 100 + int(fraction.ljust(2, "0"))
+    if positive and paise == 0:
+        errors[field] = "Enter an amount greater than zero."
+    return paise
+
+
+def finance_totals(connection, today):
+    return connection.execute(
+        """SELECT
+             (SELECT COALESCE(SUM(amount_paise), 0) FROM payments) AS received,
+             (SELECT COALESCE(SUM(amount_paise), 0) FROM expenses) AS spent,
+             (SELECT COALESCE(SUM(MAX(0, balance)), 0) FROM project_finance) AS outstanding,
+             (SELECT COALESCE(SUM(due), 0) FROM milestone_balances WHERE due_on < ?) AS overdue""",
+        (today.isoformat(),),
+    ).fetchone()
+
+
+@app.get("/finance")
+@admin_required
+def finance():
+    connection = db()
+    clients = connection.execute("SELECT id, name FROM clients ORDER BY name, id").fetchall()
+    available_projects = connection.execute("SELECT id, name FROM projects ORDER BY name, id").fetchall()
+    project_id = request.args.get("project", type=int)
+    client_id = request.args.get("client", type=int)
+    project = get_project(project_id) if project_id is not None else None
+    today = company_today()
+    filters = (project_id, project_id, client_id, client_id)
+    predicate = """ WHERE (? IS NULL OR p.id = ?) AND (? IS NULL OR p.client_id = ?)"""
+    milestones = connection.execute(
+        """SELECT m.*, p.name AS project_name FROM milestone_balances m JOIN projects p ON p.id = m.project_id"""
+        + predicate + " ORDER BY m.due_on, m.id", filters,
+    ).fetchall()
+    payments = connection.execute(
+        """SELECT r.*, p.name AS project_name, c.name AS client_name, m.label AS milestone_label
+           FROM payments r JOIN projects p ON p.id = r.project_id JOIN clients c ON c.id = p.client_id
+           LEFT JOIN payment_milestones m ON m.id = r.milestone_id"""
+        + predicate + " ORDER BY r.received_on DESC, r.id DESC", filters,
+    ).fetchall()
+    expenses = connection.execute(
+        """SELECT e.*, p.name AS project_name FROM expenses e LEFT JOIN projects p ON p.id = e.project_id"""
+        + predicate + " ORDER BY e.spent_on DESC, e.id DESC", filters,
+    ).fetchall()
+    return page("finance.html", account=g.account, projects=available_projects, clients=clients,
+                project=project, project_id=project_id, client_id=client_id, today=today.isoformat(),
+                milestones=milestones, payments=payments, expenses=expenses, totals=finance_totals(connection, today))
+
+
+@app.route("/finance/<kind>/new", methods=["GET", "POST"])
+@app.route("/finance/<kind>/<int:entry_id>/edit", methods=["GET", "POST"])
+@admin_required
+def finance_form(kind, entry_id=None):
+    if kind not in FINANCE_RECORDS:
+        abort(404)
+    table, heading, date_field, extra_fields = FINANCE_RECORDS[kind]
+    connection = db()
+    projects_by_id = {str(row["id"]): row["name"] for row in connection.execute(
+        "SELECT id, name FROM projects ORDER BY name, id"
+    )}
+    milestones = {str(row["id"]): row for row in connection.execute(
+        "SELECT m.*, p.name AS project_name FROM payment_milestones m JOIN projects p ON p.id = m.project_id ORDER BY p.name, m.due_on, m.id"
+    )} if kind == "payment" else {}
+    project_arg = request.args.get("project", type=int)
+    values = {"project_id": str(project_arg) if project_arg is not None else "",
+              date_field: company_today().isoformat(), "milestone_id": request.args.get("milestone", "")}
+    errors = {}
+    if entry_id is not None:
+        entry = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (entry_id,)).fetchone()
+        if entry is None:
+            abort(404)
+        values = dict(entry)
+        for field in ("project_id", "milestone_id"):
+            values[field] = str(values[field]) if values.get(field) is not None else ""
+        rupees, paise = divmod(values["amount_paise"], 100)
+        values["amount"] = f"{rupees}.{paise:02d}"
+    if request.method == "POST":
+        previous_project = values["project_id"]
+        fields = {field: FINANCE_FIELDS[field] for field in extra_fields}
+        values, errors = record_form(fields | {
+            "project_id": ("a project", 20, entry_id is None and kind != "expense"),
+            "amount": ("an amount", 15, True), date_field: ("a date", 10, True),
+        })
+        if entry_id is not None:
+            values["project_id"] = previous_project
+        project_key = values["project_id"]
+        if (project_key or kind != "expense") and project_key not in projects_by_id:
+            errors["project_id"] = "Select an existing project."
+        validate_date(values, errors, date_field)
+        if kind != "milestone" and values[date_field] > company_today().isoformat():
+            errors[date_field] = "Enter a date on or before today."
+        amount = parse_amount(values, errors, "amount", positive=True)
+        if "mode" in values and values["mode"] not in MODES:
+            errors["mode"] = "Select a payment mode."
+        if kind == "expense" and values["category"] not in EXPENSE_CATEGORIES:
+            errors["category"] = "Select an expense category."
+        if kind == "milestone" and values["kind"] not in MILESTONE_KINDS:
+            errors["kind"] = "Select a milestone type."
+        if kind == "payment":
+            milestone_key = values["milestone_id"]
+            if milestone_key and (milestone_key not in milestones or str(milestones[milestone_key]["project_id"]) != project_key):
+                errors["milestone_id"] = "Select a milestone for this project."
+            if values["upi_id"] and (values["mode"] != "UPI" or not re.fullmatch(r"[\w.-]+@[\w.-]+", values["upi_id"])):
+                errors["upi_id"] = "Enter a valid UPI ID for a UPI payment."
+        if not errors:
+            columns = ("project_id", "amount_paise", date_field, *extra_fields)
+            data = (project_key or None, amount, values[date_field],
+                    *((values[field] or None) if field == "milestone_id" else values[field] for field in extra_fields))
+            try:
+                with connection:
+                    if entry_id is None:
+                        placeholders = ", ".join("?" for _ in columns)
+                        connection.execute(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})", data)
+                    else:
+                        assignments = ", ".join(f"{field} = ?" for field in columns)
+                        connection.execute(f"UPDATE {table} SET {assignments} WHERE id = ?", (*data, entry_id))
+                    connection.execute("INSERT INTO audit_log (account_id, event) VALUES (?, ?)",
+                                       (g.account["id"], f"{heading} {'updated' if entry_id else 'recorded'}"))
+            except sqlite3.IntegrityError as error:
+                if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
+                    raise
+                if kind == "milestone":
+                    errors["label"] = "A milestone with this label already exists for the project."
+                else:
+                    errors["reference"] = "A record already uses this reference and payment mode."
+            else:
+                return redirect(url_for("finance", project=project_key or None, _anchor=f"{table}"), code=303)
+    return page("finance-form.html", account=g.account, kind=kind, heading=heading, entry_id=entry_id,
+                values=values, errors=errors, projects=projects_by_id, milestones=milestones,
+                date_field=date_field, modes=MODES, categories=EXPENSE_CATEGORIES, milestone_kinds=MILESTONE_KINDS), 422 if errors else 200

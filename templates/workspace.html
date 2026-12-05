@@ -17,16 +17,14 @@
         ("Pending tasks", work_counts.pending),
         ("Completed tasks", work_counts.completed),
         ("Overdue tasks", work_counts.overdue),
-        ("Tasks due today", work_counts.due_today)
+        ("Tasks due today", work_counts.due_today),
+        ("Payments received", finances.received | money),
+        ("Outstanding contract balance", finances.outstanding | money),
+        ("Overdue scheduled payments", finances.overdue | money),
+        ("Total expenses", finances.spent | money),
+        ("Net cash", (finances.received - finances.spent) | money)
       ] %}
         <div class="metric"><dt>{{ label }}</dt><dd class="metric-value">{{ value }}</dd></div>
-      {% endfor %}
-      {% for label in ("Payments received", "Outstanding balance") %}
-        <div class="metric">
-          <dt>{{ label }}</dt>
-          <dd class="metric-value" aria-label="Data unavailable">—</dd>
-          <dd class="metric-source">Awaiting setup</dd>
-        </div>
       {% endfor %}
     </dl>
     <div class="dashboard-grid">
@@ -51,11 +49,15 @@
             <li><a href="{{ url_for('project_detail', project_id=project.id) }}">{{ project.name }}</a>
                 <time datetime="{{ project.expected_end_date }}">{{ project.expected_end_date }}</time></li>
           {% else %}
-            {% if not due_tasks %}<li>No deadlines scheduled in the next 30 days.</li>{% endif %}
+            {% if not due_tasks and not payment_deadlines %}<li>No deadlines scheduled in the next 30 days.</li>{% endif %}
           {% endfor %}
           {% for task in due_tasks %}
             <li><a href="{{ url_for('task_detail', task_id=task.id) }}">{{ task.title }}</a>
                 <time datetime="{{ task.due_date }}">{{ task.due_date }}</time></li>
+          {% endfor %}
+          {% for milestone in payment_deadlines %}
+            <li><a href="{{ url_for('finance', project=milestone.project_id, _anchor='payment_milestones') }}">{{ milestone.project_name }} · {{ milestone.label }}</a>
+                <span>{{ milestone.due | money }} · <time datetime="{{ milestone.due_on }}">{{ milestone.due_on }}</time></span></li>
           {% endfor %}
         </ul>
       </section>

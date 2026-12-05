@@ -1,0 +1,86 @@
+{% extends "admin.html" %}
+{% block title %}Finance{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Finance</h1>
+  <div class="actions finance-actions">
+    {% if projects %}
+    <a class="quiet" href="{{ url_for('finance_form', kind='milestone', project=project_id) }}">Add milestone</a>
+    <a class="primary" href="{{ url_for('finance_form', kind='payment', project=project_id) }}">Record payment</a>
+    {% endif %}
+    <a class="quiet" href="{{ url_for('finance_form', kind='expense', project=project_id) }}">Add expense</a>
+  </div>
+</header>
+{% if project %}<a class="back-link" href="{{ url_for('project_detail', project_id=project.id) }}">{{ project.name }}</a>{% endif %}
+{% if not projects %}
+<p class="intro"><a class="back-link" href="{{ url_for('project_form') }}">Register a project</a> to schedule milestones or record client payments.</p>
+{% endif %}
+<section class="panel">
+  <h2>Company totals</h2>
+  <dl class="finance-details">
+    <div><dt>Payments received</dt><dd>{{ totals.received | money }}</dd></div>
+    <div><dt>Outstanding contracts</dt><dd>{{ totals.outstanding | money }}</dd></div>
+    <div><dt>Overdue milestones</dt><dd>{{ totals.overdue | money }}</dd></div>
+    <div><dt>Expenses</dt><dd>{{ totals.spent | money }}</dd></div>
+    <div><dt>Net cash</dt><dd>{{ (totals.received - totals.spent) | money }}</dd></div>
+  </dl>
+</section>
+<form method="get" class="filter-bar finance-section">
+  <div><label for="project">Project</label><select name="project" id="project">
+    <option value="">All projects and overhead</option>
+    {% for option in projects %}<option value="{{ option.id }}"{% if option.id == project_id %} selected{% endif %}>{{ option.name }}</option>{% endfor %}
+  </select></div>
+  <div><label for="client">Client</label><select name="client" id="client">
+    <option value="">All clients</option>
+    {% for option in clients %}<option value="{{ option.id }}"{% if option.id == client_id %} selected{% endif %}>{{ option.name }}</option>{% endfor %}
+  </select></div>
+  <button class="quiet" type="submit">Filter records</button>
+  {% if project_id or client_id %}<a class="quiet" href="{{ url_for('finance') }}">Clear</a>{% endif %}
+</form>
+<section class="panel finance-section" id="payment_milestones">
+  <h2>Payment milestones</h2>
+  {% if milestones %}
+  <div class="table-scroll">
+    <table><thead><tr><th scope="col">Milestone</th><th scope="col">Due date</th><th scope="col">Expected</th><th scope="col">Received</th><th scope="col">Balance</th><th scope="col">Actions</th></tr></thead>
+    <tbody>{% for item in milestones %}
+      <tr><th scope="row">{{ item.label }}<small>{{ item.project_name }} · {{ item.kind }}</small></th>
+        <td>{{ item.due_on }}</td><td>{{ item.amount_paise | money }}</td><td>{{ item.received | money }}</td>
+        <td>{{ item.due | money }}<small class="status">{{ "Paid" if not item.due else "Overdue" if item.due_on < today else "Due today" if item.due_on == today else "Upcoming" }}</small></td>
+        <td><a href="{{ url_for('finance_form', kind='milestone', entry_id=item.id) }}" aria-label="Edit {{ item.label }}">Edit</a>
+        {% if item.due %}<br><a href="{{ url_for('finance_form', kind='payment', project=item.project_id, milestone=item.id) }}">Record payment</a>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody></table>
+  </div>
+  {% else %}<p class="empty">No milestones match this view.</p>{% endif %}
+</section>
+<section class="panel finance-section" id="payments">
+  <h2>Payments received</h2>
+  {% if payments %}
+  <div class="table-scroll">
+    <table><thead><tr><th scope="col">Project</th><th scope="col">Received on</th><th scope="col">Amount</th><th scope="col">Payment details</th><th scope="col">Action</th></tr></thead>
+    <tbody>{% for item in payments %}
+      <tr><th scope="row"><a href="{{ url_for('project_detail', project_id=item.project_id) }}">{{ item.project_name }}</a>
+        <small>{{ item.client_name }}{% if item.milestone_label %} · {{ item.milestone_label }}{% endif %}</small></th>
+        <td>{{ item.received_on }}</td><td>{{ item.amount_paise | money }}</td>
+        <td>{{ item.mode }}{% if item.reference %}<small>{{ item.reference }}</small>{% endif %}
+          {% if item.upi_id %}<small>{{ item.upi_id }}</small>{% endif %}</td>
+        <td><a href="{{ url_for('finance_form', kind='payment', entry_id=item.id) }}">Edit</a></td></tr>
+    {% endfor %}</tbody></table>
+  </div>
+  {% else %}<p class="empty">No payments match this view.</p>{% endif %}
+</section>
+<section class="panel finance-section" id="expenses">
+  <h2>Expenses</h2>
+  {% if expenses %}
+  <div class="table-scroll">
+    <table><thead><tr><th scope="col">Expense</th><th scope="col">Paid on</th><th scope="col">Amount</th><th scope="col">Payment details</th><th scope="col">Action</th></tr></thead>
+    <tbody>{% for item in expenses %}
+      <tr><th scope="row">{{ item.description }}<small>{{ item.project_name or "Company overhead" }} · {{ item.category }}</small></th>
+        <td>{{ item.spent_on }}</td><td>{{ item.amount_paise | money }}</td>
+        <td>{{ item.payee }} · {{ item.mode }}{% if item.reference %}<small>{{ item.reference }}</small>{% endif %}</td>
+        <td><a href="{{ url_for('finance_form', kind='expense', entry_id=item.id) }}">Edit</a></td></tr>
+    {% endfor %}</tbody></table>
+  </div>
+  {% else %}<p class="empty">No expenses match this view.</p>{% endif %}
+</section>
+{% endblock %}

@@ -31,6 +31,16 @@
     <p class="scope">{{ project.scope or "No scope recorded." }}</p>
   </section>
   <section class="panel full-width">
+    <div class="panel-heading"><h2>Project finances</h2><a class="quiet" href="{{ url_for('finance', project=project.id) }}">View finance records</a></div>
+    <dl class="finance-details">
+      <div><dt>Payments received</dt><dd>{{ finances.received | money }}</dd></div>
+      <div><dt>{{ "Overpayment" if finances.balance is not none and finances.balance < 0 else "Outstanding balance" }}</dt>
+        <dd>{{ (finances.balance | abs if finances.balance is not none else none) | money }}</dd></div>
+      <div><dt>Expenses</dt><dd>{{ finances.spent | money }}</dd></div>
+      <div><dt>Net cash</dt><dd>{{ finances.cash_result | money }}</dd></div>
+    </dl>
+  </section>
+  <section class="panel full-width">
     <div class="panel-heading"><h2>Project tasks</h2><a class="primary" href="{{ url_for('task_form', project_id=project.id) }}">Add task</a></div>
     {{ task_list(tasks, "No tasks have been added.") }}
   </section>

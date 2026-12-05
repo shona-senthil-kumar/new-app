@@ -167,3 +167,9 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px
 fieldset legend { padding: 0 5px; }
 label.check { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 label.check input[type=checkbox] { display: inline-block; width: 17px; height: 17px; min-height: 0; margin: 0; accent-color: var(--accent); }
+
+.finance-actions { flex-wrap: wrap; }
+.finance-section { margin-top: 18px; }
+.finance-details { display: flex; flex-wrap: wrap; gap: 16px 28px; margin-top: 16px; }
+.finance-details dt { color: var(--muted); font-size: .87rem; }
+.finance-details dd { color: var(--accent); font: 1.42rem/1.4 Georgia, serif; overflow-wrap: anywhere; }

@@ -1,0 +1,62 @@
+{% extends "admin.html" %}
+{% from "_fields.html" import input, options, field_error %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('finance', project=values.get('project_id') or none) }}">Finance records</a>
+<header class="page-heading"><h1>{{ "Edit" if entry_id else "Add" }} {{ heading | lower }}</h1></header>
+{% if kind != "expense" and not projects %}
+<div class="panel empty edit-form">
+  <p>Register a project before recording its payments.</p>
+  <p><a class="primary" href="{{ url_for('project_form') }}">New project</a></p>
+</div>
+{% else %}
+<form method="post" class="panel edit-form">
+  <input type="hidden" name="form_token" value="{{ form_token }}">
+  {% if errors %}<p class="error" role="alert">Check the highlighted fields.</p>{% endif %}
+  <div class="form-grid">
+    <div class="form-field">
+      {% if entry_id %}
+      <p>Project</p><p>{{ projects.get(values.project_id, "Company overhead") }}</p>
+      {% else %}
+      <label for="project_id">Project</label>
+      <select id="project_id" name="project_id" {% if kind != "expense" %}required{% endif %}
+        {% if errors.get("project_id") %}aria-invalid="true" aria-describedby="project_id-error"{% endif %}>
+        <option value="">{{ "Company overhead" if kind == "expense" else "Select a project" }}</option>
+        {% for id, name in projects.items() %}<option value="{{ id }}"{% if values.project_id == id %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      {{ field_error("project_id", errors) }}
+    </div>
+    {{ input("amount", "Amount (INR)", values, errors, required=true, max=15) }}
+    {{ input(date_field, {"due_on":"Due date", "received_on":"Received on", "spent_on":"Paid on"}[date_field], values, errors, type="date", required=true) }}
+    {% if kind == "milestone" %}
+      {{ input("label", "Milestone name", values, errors, required=true, max=120) }}
+      {{ options("kind", "Milestone type", milestone_kinds, values, errors) }}
+    {% else %}
+      {{ options("mode", "Payment mode", modes, values, errors) }}
+      {{ input("reference", "Transaction reference", values, errors, max=120) }}
+      {% if kind == "payment" %}
+        <div class="form-field"><label for="milestone_id">Milestone</label>
+          <select name="milestone_id" id="milestone_id"
+            {% if errors.get("milestone_id") %}aria-invalid="true" aria-describedby="milestone_id-error"{% endif %}>
+            <option value="">Unallocated payment</option>
+            {% for id, milestone in milestones.items() %}<option value="{{ id }}"{% if values.get("milestone_id") == id %} selected{% endif %}>{{ milestone.project_name }} · {{ milestone.label }}</option>{% endfor %}
+          </select><small class="task-meta">Only payments linked to a milestone reduce its scheduled balance.</small>{{ field_error("milestone_id", errors) }}
+        </div>
+        {{ input("upi_id", "UPI ID", values, errors, max=100) }}
+      {% else %}
+        {{ options("category", "Expense category", categories, values, errors) }}
+        {{ input("payee", "Paid to", values, errors, required=true, max=120) }}
+        <div class="full-width"><label for="description">Description</label>
+          <textarea id="description" name="description" rows="3" maxlength="1000" required
+            {% if errors.get("description") %}aria-invalid="true" aria-describedby="description-error"{% endif %}>{{ values.get("description", "") }}</textarea>
+          {{ field_error("description", errors) }}
+        </div>
+      {% endif %}
+    {% endif %}
+  </div>
+  <div class="actions"><button class="primary" type="submit">Save {{ "payment" if kind == "payment" else kind }}</button>
+    <a class="quiet" href="{{ url_for('finance', project=values.get('project_id') or none) }}">Cancel</a></div>
+</form>
+{% endif %}
+{% endblock %}
