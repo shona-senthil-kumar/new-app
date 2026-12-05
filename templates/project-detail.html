@@ -1,4 +1,5 @@
 {% extends "admin.html" %}
+{% from "_tasks.html" import task_list %}
 {% block title %}{{ project.name }}{% endblock %}
 {% block content %}
 <a class="back-link" href="{{ url_for('projects') }}">← All projects</a>
@@ -28,6 +29,10 @@
   <section class="panel full-width">
     <h2>Scope of work</h2>
     <p class="scope">{{ project.scope or "No scope recorded." }}</p>
+  </section>
+  <section class="panel full-width">
+    <div class="panel-heading"><h2>Project tasks</h2><a class="primary" href="{{ url_for('task_form', project_id=project.id) }}">Add task</a></div>
+    {{ task_list(tasks, "No tasks have been added.") }}
   </section>
 </div>
 {% endblock %}

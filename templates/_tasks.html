@@ -1,0 +1,17 @@
+{% macro task_list(tasks, empty_message, today="") %}
+<ul class="record-list">
+  {% for task in tasks %}
+    <li>
+      <span><a href="{{ url_for('task_detail', task_id=task.id) }}">{{ task.title }}</a>
+        <small class="task-meta">{{ task.project_name }} · {{ task.priority }} priority{% if task.parent_id %} · Subtask{% endif %}</small>
+      </span>
+      <span class="task-summary">
+        <span class="status">{{ task.status }} · {{ task.progress }}%</span>
+        {% if task.due_date %}<small class="task-meta"><time datetime="{{ task.due_date }}">{{ task.due_date }}</time>{% if today and task.due_date < today and task.status != 'Completed' %} · Overdue{% endif %}</small>{% endif %}
+      </span>
+    </li>
+  {% else %}
+    <li>{{ empty_message }}</li>
+  {% endfor %}
+</ul>
+{% endmacro %}

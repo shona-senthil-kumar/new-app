@@ -28,7 +28,11 @@ The first migration creates accounts, expiring sessions, sign-in attempt counter
 1. **Authentication and database** — Sign-in, sign-out, administrator creation, account roles, protected workspace, and audit history.
 2. **Dashboard and navigation** — Protected admin overview, dashboard sections, and empty states.
 3. **Clients and projects** — Register and edit clients and projects, filter the project list, and review project metrics and scheduled completions.
-4. **Employees and tasks** — Connect employee profiles to accounts, add assignments and review history, and build the employee workspace.
+4. **Employees and tasks** — Add employee profiles, project tasks and subtasks, assignments, task history, and the employee workspace.
 5. **Finances and expenses** — Add milestones, payments, expenses, and project totals.
 6. **Documents** — Add uploads, secure downloads, and revision history.
 7. **Search, reminders, reports, and backups** — Add role-aware search, notifications, exports, and tested backup and restore.
+
+## Employee sign-in
+
+Add the employee profile in the dashboard first. On deployments intended for employees, leave `APP_OWNER_USERNAME` unset and run `flask --app app create-employee-login EMPLOYEE_ID` with the numeric part of the employee ID. The command prompts for a username and password, then links the account to the profile. Employees can access their assigned tasks and update progress or submit work for review. Admins control assignments, revisions, and completion.

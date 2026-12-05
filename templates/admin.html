@@ -3,17 +3,22 @@
 <div class="dashboard">
   <aside class="sidebar">
     {% include "_brand.html" %}
-    <nav aria-label="Dashboard">
+    <nav aria-label="Workspace">
+      {% if account.role == "admin" %}
       <a href="{{ url_for('dashboard') }}"{% if request.endpoint == 'dashboard' %} aria-current="page"{% endif %}>Overview</a>
       <a href="{{ url_for('projects') }}"{% if request.endpoint in ('projects', 'project_detail', 'project_form') %} aria-current="page"{% endif %}>Projects</a>
       <a href="{{ url_for('clients') }}"{% if request.endpoint in ('clients', 'client_form') %} aria-current="page"{% endif %}>Clients</a>
+      <a href="{{ url_for('employees') }}"{% if request.endpoint in ('employees', 'employee_form') %} aria-current="page"{% endif %}>Employees</a>
       {% if request.endpoint == 'dashboard' %}
       <a href="#deadlines">Deadlines</a>
       <a href="#activity">Account activity</a>
       {% endif %}
+      {% else %}
+      <a href="{{ url_for('my_tasks') }}"{% if request.endpoint == 'my_tasks' %} aria-current="page"{% endif %}>My tasks</a>
+      {% endif %}
     </nav>
     <div class="identity"><span class="avatar" aria-hidden="true">{{ account.username[0] | upper }}</span>
-      <span><strong>{{ account.username }}</strong><small>Administrator</small></span>
+      <span><strong>{{ account.username }}</strong><small>{{ "Administrator" if account.role == "admin" else "Employee" }}</small></span>
     </div>
   </aside>
   <main class="content" id="overview">

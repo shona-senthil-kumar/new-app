@@ -1,0 +1,25 @@
+{% extends "admin.html" %}
+{% block title %}Employees{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Employees</h1><a class="primary" href="{{ url_for('employee_form') }}">Add employee</a></header>
+{% if employees %}
+<div class="table-scroll panel">
+  <table>
+    <thead><tr><th scope="col">Employee</th><th scope="col">Role</th><th scope="col">Contact</th><th scope="col">Sign-in</th><th scope="col">Action</th></tr></thead>
+    <tbody>
+    {% for employee in employees %}
+      <tr>
+        <th scope="row">{{ employee.name }}<small>{{ "EMP-%05d" | format(employee.id) }}</small></th>
+        <td>{{ employee.designation }}{% if employee.department %}<small>{{ employee.department }}</small>{% endif %}</td>
+        <td>{{ employee.email }}{% if employee.phone %}<small>{{ employee.phone }}</small>{% endif %}</td>
+        <td>{{ employee.username or "Profile only" }}</td>
+        <td><a href="{{ url_for('employee_form', employee_id=employee.id) }}" aria-label="Edit {{ employee.name }}">Edit</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="panel empty"><p>Add an employee profile to assign project work.</p></div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "admin.html" %}
+{% from "_tasks.html" import task_list %}
+{% block title %}My tasks{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>My tasks</h1></header>
+<dl class="metrics">
+  {% for label, value in (("Pending", counts.pending), ("Completed", counts.completed), ("Overdue", counts.overdue), ("Due today", counts.due_today)) %}
+    <div class="metric"><dt>{{ label }}</dt><dd class="metric-value">{{ value }}</dd></div>
+  {% endfor %}
+</dl>
+<section class="panel task-update">
+  <h2>Assigned work</h2>
+  {{ task_list(tasks, "No tasks have been assigned to you.", today) }}
+</section>
+{% endblock %}

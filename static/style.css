@@ -157,3 +157,13 @@ table small { display: block; color: var(--muted); font-weight: 400; }
 @media (max-width: 600px) {
   .form-grid { grid-template-columns: 1fr; }
 }
+
+.task-meta { display: block; color: var(--muted); font-size: .82rem; }
+.task-summary { text-align: right; }
+.task-update { margin-top: 16px; }
+.task-update .form-field, .task-update textarea { margin-bottom: 12px; }
+.task-history .scope { display: block; margin-top: 6px; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; margin: 0; }
+fieldset legend { padding: 0 5px; }
+label.check { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+label.check input[type=checkbox] { display: inline-block; width: 17px; height: 17px; min-height: 0; margin: 0; accent-color: var(--accent); }

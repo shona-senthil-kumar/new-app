@@ -1,0 +1,24 @@
+{% extends "admin.html" %}
+{% from "_fields.html" import input, field_error %}
+{% block title %}{{ "Edit employee" if employee_id else "Add employee" }}{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>{{ "Edit employee" if employee_id else "Add employee" }}</h1></header>
+<form method="post" class="panel edit-form">
+  <input type="hidden" name="form_token" value="{{ form_token }}">
+  {% if errors %}<p class="error" role="alert">Check the highlighted fields.</p>{% endif %}
+  <div class="form-grid">
+    {{ input("name", "Full name", values, errors, required=true, max=120) }}
+    {{ input("designation", "Designation", values, errors, required=true, max=100) }}
+    {{ input("department", "Department", values, errors, max=100) }}
+    {{ input("joined_on", "Joining date", values, errors, type="date") }}
+    {{ input("email", "Work email", values, errors, type="email", required=true, max=254) }}
+    {{ input("phone", "Phone", values, errors, type="tel", max=40) }}
+    <div class="full-width">
+      <label for="skills">Skills and software</label>
+      <textarea id="skills" name="skills" rows="3" maxlength="1000">{{ values.get("skills", "") }}</textarea>
+      {{ field_error("skills", errors) }}
+    </div>
+  </div>
+  <div class="actions"><button class="primary" type="submit">Save employee</button><a class="quiet" href="{{ url_for('employees') }}">Cancel</a></div>
+</form>
+{% endblock %}

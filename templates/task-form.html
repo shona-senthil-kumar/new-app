@@ -1,0 +1,41 @@
+{% extends "admin.html" %}
+{% from "_fields.html" import input, options, field_error %}
+{% block title %}{{ "Edit task" if task else "Add subtask" if parent else "Add task" }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('project_detail', project_id=project.id) }}">{{ project.name }}</a>
+<header class="page-heading"><h1>{{ "Edit task" if task else "Add subtask" if parent else "Add task" }}</h1></header>
+<form method="post" class="panel edit-form">
+  <input type="hidden" name="form_token" value="{{ form_token }}">
+  {% if errors %}<p class="error" role="alert">Check the highlighted fields.</p>{% endif %}
+  <div class="form-grid">
+    {{ input("title", "Task title", values, errors, required=true, max=140) }}
+    {{ options("priority", "Priority", priorities, values, errors) }}
+    {{ input("start_date", "Start date", values, errors, type="date") }}
+    {{ input("due_date", "Deadline", values, errors, type="date") }}
+    {{ options("status", "Status", statuses, values, errors) }}
+    {{ input("progress", "Progress (%)", values, errors, required=true, max=3) }}
+    <div class="full-width">
+      <label for="description">Work description</label>
+      <textarea id="description" name="description" rows="4" maxlength="2000">{{ values.get("description", "") }}</textarea>
+      {{ field_error("description", errors) }}
+    </div>
+    <fieldset class="full-width">
+      <legend>Assigned employees</legend>
+      {% for id, name in staff.items() %}
+        <label class="check"><input type="checkbox" name="assignee" value="{{ id }}"{% if id in selected %} checked{% endif %}>{{ name }}</label>
+      {% else %}
+        <p>No employee profiles yet. <a class="back-link" href="{{ url_for('employee_form') }}">Add an employee</a></p>
+      {% endfor %}
+      {{ field_error("assignee", errors) }}
+    </fieldset>
+    <div class="full-width">
+      <label for="note">Update note</label>
+      <textarea id="note" name="note" rows="3" maxlength="1000">{{ values.get("note", "") }}</textarea>
+      {{ field_error("note", errors) }}
+    </div>
+  </div>
+  <div class="actions"><button class="primary" type="submit">Save task</button>
+    <a class="quiet" href="{{ url_for('task_detail', task_id=task.id) if task else url_for('task_detail', task_id=parent.id) if parent else url_for('project_detail', project_id=project.id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

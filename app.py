@@ -52,7 +52,7 @@ def init_database():
     connection.execute("BEGIN IMMEDIATE")
     try:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        migrations = ("001_auth.sql", "002_username.sql", "003_projects.sql")
+        migrations = ("001_auth.sql", "002_username.sql", "003_projects.sql", "004_work.sql")
         for number, filename in enumerate(migrations, start=1):
             if number > version:
                 migration = Path(app.root_path) / "migrations" / filename
@@ -137,15 +137,22 @@ def current_account():
     ).fetchone()
 
 
+def account_home(account):
+    if account is None:
+        return "sign_in"
+    return "dashboard" if account["role"] == "admin" else "my_tasks"
+
+
 @app.route("/")
 def index():
-    return redirect(url_for("dashboard" if current_account() else "sign_in"))
+    return redirect(url_for(account_home(current_account())))
 
 
 @app.route("/sign-in", methods=["GET", "POST"])
 def sign_in():
-    if current_account():
-        return redirect(url_for("dashboard"))
+    signed_in = current_account()
+    if signed_in:
+        return redirect(url_for(account_home(signed_in)))
     if request.method == "GET":
         return page("sign-in.html")
 
@@ -166,7 +173,7 @@ def sign_in():
         return page("sign-in.html", username=username, error="Too many attempts. Try again in 15 minutes."), 429
 
     account = connection.execute(
-        """SELECT id, password_hash FROM accounts WHERE username = ? AND active = 1
+        """SELECT id, password_hash, role FROM accounts WHERE username = ? AND active = 1
            AND (? = '' OR username = ?)""",
         (username, OWNER_USERNAME, OWNER_USERNAME),
     ).fetchone()
@@ -180,7 +187,7 @@ def sign_in():
         connection.execute("INSERT INTO sessions VALUES (?, ?, ?)", (digest(token), account["id"], now + LIFETIME))
         connection.execute("DELETE FROM login_attempts WHERE address = ?", (address,))
         connection.execute("INSERT INTO audit_log (account_id, event) VALUES (?, 'signed_in')", (account["id"],))
-    response = redirect(url_for("dashboard"), code=303)
+    response = redirect(url_for(account_home(account)), code=303)
     response.set_cookie(
         "workspace_session", token, max_age=LIFETIME,
         secure=SECURE_COOKIES, httponly=True, samesite="Lax",
@@ -190,7 +197,7 @@ def sign_in():
 
 @app.get("/workspace")
 def workspace():
-    return redirect(url_for("dashboard" if current_account() else "sign_in"))
+    return redirect(url_for(account_home(current_account())))
 
 
 def admin_required(view):
@@ -220,14 +227,22 @@ def dashboard():
         totals[row["status"]] = row["count"]
     contract_total = db().execute("SELECT SUM(contract_paise) FROM projects").fetchone()[0]
     recent = db().execute(PROJECT_SELECT + " ORDER BY projects.id DESC LIMIT 5").fetchall()
-    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    today = company_today()
     deadlines = db().execute(
         PROJECT_SELECT + """ WHERE projects.status IN ('Planned', 'Active')
            AND expected_end_date BETWEEN ? AND ? ORDER BY expected_end_date, projects.id LIMIT 5""",
         (today.isoformat(), (today + timedelta(days=30)).isoformat()),
     ).fetchall()
+    work_counts = task_counts(today)
+    due_tasks = db().execute(
+        TASK_SELECT + """ WHERE tasks.status <> 'Completed' AND due_date <= ?
+        ORDER BY due_date, tasks.id LIMIT 5""",
+        ((today + timedelta(days=30)).isoformat(),),
+    ).fetchall()
+    employee_count = db().execute("SELECT COUNT(*) FROM employees").fetchone()[0]
     return page("workspace.html", account=account, activity=activity, totals=totals,
-                recent=recent, deadlines=deadlines, contract_total=contract_total)
+                recent=recent, deadlines=deadlines, contract_total=contract_total,
+                work_counts=work_counts, due_tasks=due_tasks, employee_count=employee_count)
 
 
 @app.post("/sign-out")
@@ -356,7 +371,9 @@ def get_project(project_id):
 @app.get("/projects/<int:project_id>")
 @admin_required
 def project_detail(project_id):
-    return page("project-detail.html", account=g.account, project=get_project(project_id))
+    project = get_project(project_id)
+    tasks = db().execute(TASK_SELECT + " WHERE project_id = ? ORDER BY tasks.id", (project_id,)).fetchall()
+    return page("project-detail.html", account=g.account, project=project, tasks=tasks)
 
 
 def validate_project(values, errors, clients_by_id):
@@ -367,12 +384,7 @@ def validate_project(values, errors, clients_by_id):
     if values["status"] not in PROJECT_STATUSES:
         errors["status"] = "Select a project status."
     for field in ("start_date", "expected_end_date"):
-        if values[field]:
-            try:
-                if date.fromisoformat(values[field]).isoformat() != values[field]:
-                    raise ValueError
-            except ValueError:
-                errors[field] = "Enter a valid date."
+        validate_date(values, errors, field)
     if (values["start_date"] and values["expected_end_date"]
             and values["start_date"] > values["expected_end_date"]):
         errors.setdefault("expected_end_date", "Choose a date on or after the start date.")
@@ -438,3 +450,291 @@ def project_form(project_id=None):
     return page("project-form.html", account=g.account, values=values, errors=errors,
                 clients=clients_by_id, types=PROJECT_TYPES, statuses=PROJECT_STATUSES,
                 project_id=project_id), 422 if errors else 200
+
+
+TASK_PRIORITIES = ("Low", "Medium", "High", "Urgent")
+TASK_STATUSES = ("Not started", "In progress", "Under review", "Revision required", "Completed", "On hold")
+EMPLOYEE_STATUSES = ("In progress", "Under review")
+TASK_SELECT = """SELECT tasks.*, projects.name AS project_name FROM tasks
+                 JOIN projects ON projects.id = tasks.project_id"""
+ASSIGNED_TO = """EXISTS (SELECT 1 FROM task_assignments
+                 JOIN employees ON employees.id = task_assignments.employee_id
+                 WHERE task_assignments.task_id = tasks.id AND employees.account_id = ?)"""
+
+
+def company_today():
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date()
+
+
+def task_counts(today, account_id=None):
+    predicate, params = ("", ()) if account_id is None else (" WHERE " + ASSIGNED_TO, (account_id,))
+    return db().execute(
+        """SELECT COUNT(*) FILTER (WHERE status <> 'Completed') AS pending,
+                  COUNT(*) FILTER (WHERE status = 'Completed') AS completed,
+                  COUNT(*) FILTER (WHERE status <> 'Completed' AND due_date < ?) AS overdue,
+                  COUNT(*) FILTER (WHERE status <> 'Completed' AND due_date = ?) AS due_today
+           FROM tasks""" + predicate,
+        (today.isoformat(), today.isoformat(), *params),
+    ).fetchone()
+
+
+@app.get("/employees")
+@admin_required
+def employees():
+    rows = db().execute(
+        """SELECT employees.*, accounts.username FROM employees
+           LEFT JOIN accounts ON accounts.id = employees.account_id ORDER BY name, employees.id"""
+    ).fetchall()
+    return page("employees.html", account=g.account, employees=rows)
+
+
+def validate_date(values, errors, field):
+    if values[field]:
+        try:
+            if date.fromisoformat(values[field]).isoformat() != values[field]:
+                raise ValueError
+        except ValueError:
+            errors[field] = "Enter a valid date."
+
+
+@app.route("/employees/new", methods=["GET", "POST"])
+@app.route("/employees/<int:employee_id>/edit", methods=["GET", "POST"])
+@admin_required
+def employee_form(employee_id=None):
+    connection = db()
+    values, errors = {}, {}
+    if employee_id is not None:
+        row = connection.execute("SELECT * FROM employees WHERE id = ?", (employee_id,)).fetchone()
+        if row is None:
+            abort(404)
+        values = dict(row)
+    if request.method == "POST":
+        values, errors = record_form({
+            "name": ("a name", 120, True), "email": ("an email address", 254, True),
+            "designation": ("a designation", 100, True), "department": ("a department", 100, False),
+            "phone": ("a phone number", 40, False), "joined_on": ("a joining date", 10, False),
+            "skills": ("skills", 1000, False),
+        })
+        if values["email"] and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", values["email"]):
+            errors["email"] = "Enter a valid email address."
+        validate_date(values, errors, "joined_on")
+        if not errors:
+            fields = (values["name"], values["email"].lower(), values["designation"], values["department"],
+                      values["phone"], values["joined_on"] or None, values["skills"])
+            try:
+                with connection:
+                    if employee_id is None:
+                        connection.execute(
+                            """INSERT INTO employees (name, email, designation, department, phone, joined_on, skills)
+                               VALUES (?, ?, ?, ?, ?, ?, ?)""", fields,
+                        )
+                    else:
+                        connection.execute(
+                            """UPDATE employees SET name = ?, email = ?, designation = ?, department = ?,
+                               phone = ?, joined_on = ?, skills = ? WHERE id = ?""", (*fields, employee_id),
+                        )
+            except sqlite3.IntegrityError as error:
+                if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
+                    raise
+                errors["email"] = "An employee already uses this email."
+            else:
+                return redirect(url_for("employees"), code=303)
+    return page("employee-form.html", account=g.account, employee_id=employee_id,
+                values=values, errors=errors), 422 if errors else 200
+
+
+@app.cli.command("create-employee-login")
+@click.argument("employee_id", type=int)
+@click.option("--username", prompt=True)
+@click.password_option()
+def create_employee_login(employee_id, username, password):
+    """Link a new sign-in account to an existing employee profile."""
+    username = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{2,63}", username):
+        raise click.ClickException("Use 3–64 letters, numbers, periods, underscores, or hyphens.")
+    if not 10 <= len(password) <= 128:
+        raise click.ClickException("Use a password between 10 and 128 characters.")
+    password_hash = generate_password_hash(password)
+    connection = db()
+    try:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            employee = connection.execute("SELECT account_id FROM employees WHERE id = ?", (employee_id,)).fetchone()
+            if employee is None or employee["account_id"] is not None:
+                raise click.ClickException("Select an existing employee profile without a linked login.")
+            account_id = connection.execute(
+                "INSERT INTO accounts (username, password_hash, role) VALUES (?, ?, 'employee')",
+                (username, password_hash),
+            ).lastrowid
+            connection.execute("UPDATE employees SET account_id = ? WHERE id = ?", (account_id, employee_id))
+    except sqlite3.IntegrityError as error:
+        if error.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
+            raise
+        raise click.ClickException("An account already uses that username.") from error
+    click.echo("Employee login linked.")
+
+
+def get_task(task_id):
+    task = db().execute(TASK_SELECT + " WHERE tasks.id = ?", (task_id,)).fetchone()
+    if task is None:
+        abort(404)
+    return task
+
+
+def task_assignees(task_id):
+    return db().execute(
+        """SELECT employees.id, employees.name FROM employees JOIN task_assignments
+           ON task_assignments.employee_id = employees.id WHERE task_id = ? ORDER BY name, employees.id""",
+        (task_id,),
+    ).fetchall()
+
+
+def write_task_history(connection, task_id, account_id, event, status, progress, note):
+    connection.execute(
+        """INSERT INTO task_history (task_id, actor_id, event, status, progress, note)
+           VALUES (?, ?, ?, ?, ?, ?)""", (task_id, account_id, event, status, progress, note),
+    )
+
+
+def validate_progress(values, errors, statuses):
+    if values["status"] not in statuses:
+        errors["status"] = "Select an available status."
+    if not re.fullmatch(r"[0-9]{1,3}", values["progress"]) or int(values["progress"]) > 100:
+        errors["progress"] = "Enter a whole percentage from 0 to 100."
+        return 0
+    progress = int(values["progress"])
+    if values["status"] == "Completed" and progress != 100:
+        errors["progress"] = "A completed task must be at 100%."
+    return progress
+
+
+@app.route("/projects/<int:project_id>/tasks/new", methods=["GET", "POST"])
+@app.route("/tasks/<int:task_id>/edit", methods=["GET", "POST"])
+@admin_required
+def task_form(project_id=None, task_id=None):
+    connection = db()
+    staff = {str(row["id"]): row["name"] for row in connection.execute("SELECT id, name FROM employees ORDER BY name, id")}
+    values = {"status": "Not started", "priority": "Medium", "progress": "0"}
+    errors, selected = {}, []
+    task = get_task(task_id) if task_id is not None else None
+    if task is not None:
+        project_id = task["project_id"]
+        parent_id = task["parent_id"]
+        values = dict(task)
+        selected = [str(row["id"]) for row in task_assignees(task_id)]
+    else:
+        parent_id = request.args.get("parent", type=int)
+    project = get_project(project_id)
+    parent = get_task(parent_id) if parent_id is not None else None
+    if parent is not None and parent["project_id"] != project_id:
+        abort(404)
+    if request.method == "POST":
+        values, errors = record_form({
+            "title": ("a task title", 140, True), "description": ("a description", 2000, False),
+            "start_date": ("a start date", 10, False), "due_date": ("a deadline", 10, False),
+            "priority": ("a priority", 12, True), "status": ("a status", 20, True),
+            "progress": ("progress", 3, True), "note": ("a note", 1000, False),
+        })
+        selected = list(dict.fromkeys(request.form.getlist("assignee")))
+        if set(selected) - staff.keys():
+            errors["assignee"] = "Select registered employees."
+        if values["priority"] not in TASK_PRIORITIES:
+            errors["priority"] = "Select a priority."
+        for field in ("start_date", "due_date"):
+            validate_date(values, errors, field)
+        if values["due_date"] and values["start_date"] > values["due_date"]:
+            errors.setdefault("due_date", "Choose a deadline on or after the start date.")
+        progress = validate_progress(values, errors, TASK_STATUSES)
+        if not errors:
+            fields = (values["title"], values["description"], values["start_date"] or None,
+                      values["due_date"] or None, values["priority"], values["status"], progress)
+            event = "Task created" if task is None else "Task updated"
+            with connection:
+                if task is None:
+                    task_id = connection.execute(
+                        """INSERT INTO tasks (project_id, parent_id, title, description, start_date, due_date,
+                           priority, status, progress) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (project_id, parent_id, *fields),
+                    ).lastrowid
+                else:
+                    connection.execute(
+                        """UPDATE tasks SET title = ?, description = ?, start_date = ?, due_date = ?,
+                           priority = ?, status = ?, progress = ? WHERE id = ?""", (*fields, task_id),
+                    )
+                connection.execute("DELETE FROM task_assignments WHERE task_id = ?", (task_id,))
+                connection.executemany("INSERT INTO task_assignments VALUES (?, ?)", [(task_id, key) for key in selected])
+                assignment_note = "Assigned to " + ", ".join(staff[key] for key in selected) if selected else "Unassigned"
+                note = "\n".join(filter(None, (values["note"], assignment_note)))
+                write_task_history(connection, task_id, g.account["id"], event, values["status"], progress, note)
+            return redirect(url_for("task_detail", task_id=task_id), code=303)
+    return page("task-form.html", account=g.account, project=project, parent=parent, task=task,
+                values=values, errors=errors, staff=staff, selected=selected,
+                priorities=TASK_PRIORITIES, statuses=TASK_STATUSES), 422 if errors else 200
+
+
+@app.get("/my-tasks")
+def my_tasks():
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    if account["role"] == "admin":
+        return redirect(url_for("dashboard"))
+    entries = db().execute(
+        TASK_SELECT + " WHERE " + ASSIGNED_TO + " ORDER BY due_date IS NULL, due_date, tasks.id",
+        (account["id"],),
+    ).fetchall()
+    today = company_today()
+    return page("my-tasks.html", account=account, tasks=entries, today=today.isoformat(),
+                counts=task_counts(today, account["id"]))
+
+
+@app.route("/tasks/<int:task_id>", methods=["GET", "POST"])
+def task_detail(task_id):
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    connection = db()
+    task = get_task(task_id)
+    is_admin = account["role"] == "admin"
+
+    def can_access():
+        return is_admin or connection.execute(
+            "SELECT 1 FROM tasks WHERE id = ? AND " + ASSIGNED_TO, (task_id, account["id"]),
+        ).fetchone() is not None
+
+    if not can_access():
+        abort(404)
+    values, errors = dict(task), {}
+    if request.method == "POST":
+        values, errors = record_form({
+            "status": ("a status", 20, True), "progress": ("progress", 3, True), "note": ("a note", 1000, is_admin),
+        })
+        statuses = (task["status"],) if is_admin else EMPLOYEE_STATUSES
+        progress = validate_progress(values, errors, statuses)
+        if is_admin and progress != task["progress"]:
+            errors["progress"] = "Use Edit task to change progress."
+        if not errors:
+            with connection:
+                connection.execute("BEGIN IMMEDIATE")
+                if not can_access():
+                    abort(404)
+                current = get_task(task_id)
+                if is_admin:
+                    write_task_history(connection, task_id, account["id"], "Review note",
+                                       current["status"], current["progress"], values["note"])
+                else:
+                    if current["status"] in ("Completed", "On hold"):
+                        abort(409, "This task is closed for employee updates.")
+                    connection.execute("UPDATE tasks SET status = ?, progress = ? WHERE id = ?",
+                                       (values["status"], progress, task_id))
+                    write_task_history(connection, task_id, account["id"], "Progress updated",
+                                       values["status"], progress, values["note"])
+            return redirect(url_for("task_detail", task_id=task_id), code=303)
+    history = connection.execute(
+        """SELECT task_history.*, accounts.username FROM task_history LEFT JOIN accounts ON accounts.id = actor_id
+           WHERE task_id = ? ORDER BY task_history.id DESC""", (task_id,),
+    ).fetchall()
+    subtasks = connection.execute(TASK_SELECT + " WHERE parent_id = ? ORDER BY tasks.id", (task_id,)).fetchall() if is_admin else []
+    return page("task-detail.html", account=account, task=task, history=history, subtasks=subtasks,
+                assignees=task_assignees(task_id) if is_admin else [], values=values, errors=errors,
+                employee_statuses=EMPLOYEE_STATUSES, today=company_today().isoformat()), 422 if errors else 200

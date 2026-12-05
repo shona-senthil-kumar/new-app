@@ -1,0 +1,63 @@
+{% extends "admin.html" %}
+{% from "_fields.html" import input, options, field_error %}
+{% from "_tasks.html" import task_list %}
+{% block title %}{{ task.title }}{% endblock %}
+{% block content %}
+{% set admin = account.role == "admin" %}
+<a class="back-link" href="{{ url_for('project_detail', project_id=task.project_id) if admin else url_for('my_tasks') }}">{{ task.project_name if admin else "My tasks" }}</a>
+<header class="page-heading">
+  <div><p class="eyebrow">{{ "TASK-%05d" | format(task.id) }}</p><h1>{{ task.title }}</h1></div>
+  {% if admin %}
+  <div class="actions"><a class="primary" href="{{ url_for('task_form', task_id=task.id) }}">Edit task</a>
+    <a class="quiet" href="{{ url_for('task_form', project_id=task.project_id, parent=task.id) }}">Add subtask</a></div>
+  {% endif %}
+</header>
+<div class="dashboard-grid">
+  <section class="panel">
+    <div class="panel-heading"><h2>Task details</h2><span class="status">{{ task.status }} · {{ task.progress }}%</span></div>
+    <dl class="details">
+      <div><dt>Project</dt><dd>{{ task.project_name }}</dd></div>
+      <div><dt>Priority</dt><dd>{{ task.priority }}</dd></div>
+      <div><dt>Start date</dt><dd>{{ task.start_date or "—" }}</dd></div>
+      <div><dt>Deadline</dt><dd>{{ task.due_date or "—" }}{% if task.due_date and task.due_date < today and task.status != "Completed" %} · Overdue{% endif %}</dd></div>
+      {% if admin %}<div><dt>Assignees</dt><dd>{{ assignees | map(attribute="name") | join(", ") or "Unassigned" }}</dd></div>{% endif %}
+    </dl>
+    <p class="scope">{{ task.description or "No work description recorded." }}</p>
+  </section>
+  {% if admin %}
+  <section class="panel"><h2>Subtasks</h2>{{ task_list(subtasks, "No subtasks.", today) }}</section>
+  {% endif %}
+  {% if admin or task.status not in ("Completed", "On hold") %}
+  <section class="panel">
+    <h2>{{ "Add review note" if admin else "Update progress" }}</h2>
+    <form method="post" class="task-update">
+      <input type="hidden" name="form_token" value="{{ form_token }}">
+      {% if errors %}<p class="error" role="alert">Check the highlighted fields.</p>{% endif %}
+      {% if admin %}
+        <input type="hidden" name="status" value="{{ task.status }}"><input type="hidden" name="progress" value="{{ task.progress }}">
+        {{ field_error("status", errors) }}{{ field_error("progress", errors) }}
+      {% else %}
+        {% set form_values = values if values.status in employee_statuses else {"status":"In progress", "progress":values.progress} %}
+        {{ options("status", "Status", employee_statuses, form_values, errors) }}
+        {{ input("progress", "Progress (%)", values, errors, required=true, max=3) }}
+      {% endif %}
+      <label for="note">Note</label>
+      <textarea id="note" name="note" rows="3" maxlength="1000" {% if admin %}required{% endif %}>{{ values.get("note", "") }}</textarea>
+      {{ field_error("note", errors) }}
+      <button class="primary" type="submit">{{ "Save note" if admin else "Save progress" }}</button>
+    </form>
+  </section>
+  {% endif %}
+  <section class="panel full-width">
+    <h2>Task history</h2>
+    <ul class="record-list task-history">
+      {% for entry in history %}
+        <li><span><strong>{{ entry.event }}</strong> · {{ entry.status }} · {{ entry.progress }}%
+            <small class="task-meta">{{ entry.username or "Former account" }} · {{ entry.created_at }} UTC</small>
+            {% if entry.note %}<span class="scope">{{ entry.note }}</span>{% endif %}
+        </span></li>
+      {% else %}<li>No updates yet.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}
