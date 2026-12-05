@@ -1,0 +1,44 @@
+{% extends "admin.html" %}
+{% from "_tasks.html" import task_list %}
+{% block title %}Reminders{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Reminders</h1></header>
+<p class="intro">Overdue items and deadlines in the next 30 days.</p>
+<div class="dashboard-grid">
+  <section class="panel"><h2>Task deadlines</h2>{{ task_list(tasks, "No task deadlines in this window.", today) }}</section>
+  {% if account.role == "admin" %}
+  <section class="panel">
+    <h2>Project completions</h2>
+    <ul class="record-list">
+      {% for project in projects %}
+      <li><a href="{{ url_for('project_detail', project_id=project.id) }}">{{ project.name }}</a>
+        <span><time datetime="{{ project.expected_end_date }}">{{ project.expected_end_date }}</time>{% if project.expected_end_date < today %} · Overdue{% endif %}</span>
+      </li>
+      {% else %}<li>No project completions in this window.</li>{% endfor %}
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>Client payments due</h2>
+    <ul class="record-list">
+      {% for item in milestones %}
+      <li><span><a href="{{ url_for('finance', project=item.project_id, _anchor='payment_milestones') }}">{{ item.label }}</a>
+          <small class="task-meta">{{ item.project_name }} · {{ item.due | money }}</small></span>
+        <span><time datetime="{{ item.due_on }}">{{ item.due_on }}</time>{% if item.due_on < today %} · Overdue{% endif %}</span>
+      </li>
+      {% else %}<li>No unpaid milestones in this window.</li>{% endfor %}
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>Employee updates</h2>
+    <ul class="record-list">
+      {% for update in updates %}
+      <li><span><a href="{{ url_for('task_detail', task_id=update.task_id) }}">{{ update.title }}</a>
+          <small class="task-meta">{{ update.username or "Former account" }} · {{ update.created_at }} UTC</small></span>
+        <span class="status">{{ update.status }} · {{ update.progress }}%</span>
+      </li>
+      {% else %}<li>No employee updates yet.</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

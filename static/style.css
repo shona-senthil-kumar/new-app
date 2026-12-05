@@ -176,3 +176,11 @@ label.check input[type=checkbox] { display: inline-block; width: 17px; height: 1
 
 .document-revision { flex-wrap: wrap; align-items: start; }
 .document-revision > span { min-width: 0; }
+
+.workspace-search { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.workspace-search input:not([type=hidden]) { margin: 0; min-width: 0; min-height: 42px; }
+.report-columns { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.report-columns .error { flex-basis: 100%; }
+@media (max-width: 800px) {
+  .toolbar { flex-wrap: wrap; }
+}

@@ -1,0 +1,71 @@
+{% extends "admin.html" %}
+{% from "_fields.html" import input, field_error %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Reports</h1></header>
+<form method="get" class="filter-bar">
+  <div>
+    <label for="report">Report type</label>
+    <select id="report" name="report">
+      {% for key, report in reports.items() %}<option value="{{ key }}"{% if key == slug %} selected{% endif %}>{{ report[0] }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="quiet">Open report</button>
+</form>
+<section class="panel">
+  <h2>{{ title }}</h2>
+  {% if errors %}<p class="error" role="alert">Check the highlighted report settings.</p>{% endif %}
+  <form method="get" class="task-update">
+    <input type="hidden" name="report" value="{{ slug }}">
+    <input type="hidden" name="columns_set" value="1">
+    <div class="form-grid">
+      {% for filter in supported %}
+        {% if filter == "date" %}
+          {{ input("start", "From date", values, errors, type="date") }}
+          {{ input("end", "Through date", values, errors, type="date") }}
+        {% else %}
+          <div>
+            <label for="{{ filter }}">{{ filter | replace("_", " ") | capitalize }}</label>
+            <select id="{{ filter }}" name="{{ filter }}"
+              {% if errors.get(filter) %}aria-invalid="true" aria-describedby="{{ filter }}-error"{% endif %}>
+              <option value="">All</option>
+              {% if filter in choices %}
+                {% for row in choices[filter] %}
+                  <option value="{{ row.id }}"{% if values[filter] == row.id | string %} selected{% endif %}>{{ row.name }}</option>
+                {% endfor %}
+              {% else %}
+                {% for status in status_choices[filter] %}<option{% if values[filter] == status %} selected{% endif %}>{{ status }}</option>{% endfor %}
+              {% endif %}
+            </select>
+            {{ field_error(filter, errors) }}
+          </div>
+        {% endif %}
+      {% endfor %}
+      <fieldset class="full-width report-columns">
+        <legend>Columns</legend>
+        {% for key in all_keys %}
+        <label class="check"><input type="checkbox" name="column" value="{{ key }}"{% if key in keys %} checked{% endif %}>{{ labels[key] }}</label>
+        {% endfor %}
+        {{ field_error("column", errors) }}
+      </fieldset>
+    </div>
+    <div class="actions finance-actions">
+      <button type="submit" class="primary">Apply filters</button>
+      <button type="submit" name="export" value="csv" class="quiet">Download CSV</button>
+      <button type="submit" name="export" value="xlsx" class="quiet">Download Excel</button>
+      <button type="submit" name="export" value="pdf" class="quiet">Download PDF</button>
+    </div>
+  </form>
+</section>
+{% if rows %}
+<section class="panel table-scroll finance-section">
+  {% if row_count > 50 %}<p class="task-meta">Showing 50 of {{ row_count }} matching rows. Downloads include every matching row.</p>{% endif %}
+  <table>
+    <thead><tr>{% for key in keys %}<th scope="col">{{ labels[key] }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rows %}<tr>{% for key in keys %}<td>{{ display_value(key, row[key]) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% elif not errors %}
+<div class="panel empty finance-section"><p>No records match the selected filters.</p></div>
+{% endif %}
+{% endblock %}

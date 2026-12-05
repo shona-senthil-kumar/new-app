@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import date, datetime, timedelta
 from functools import wraps
 import hashlib
@@ -5,6 +6,7 @@ import hmac
 from io import BytesIO
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import re
 import secrets
 import sqlite3
@@ -16,6 +18,8 @@ from flask import Flask, abort, g, redirect, render_template, request, send_file
 from werkzeug.utils import secure_filename
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from reports import COLUMN_LABELS, REPORTS, display_value, make_export, report_rows
+
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
@@ -23,6 +27,10 @@ DATABASE = Path(os.environ.get("APP_DATABASE", Path(app.instance_path) / "worksp
 SECURE_COOKIES = os.environ.get("APP_SECURE_COOKIES", "1") != "0"
 OWNER_USERNAME = os.environ.get("APP_OWNER_USERNAME", "").strip().lower()
 LIFETIME = 8 * 60 * 60
+MIGRATIONS = (
+    "001_auth.sql", "002_username.sql", "003_projects.sql",
+    "004_work.sql", "005_finance.sql", "006_documents.sql",
+)
 DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(32))
 
 
@@ -54,8 +62,7 @@ def init_database():
     connection.execute("BEGIN IMMEDIATE")
     try:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        migrations = ("001_auth.sql", "002_username.sql", "003_projects.sql", "004_work.sql", "005_finance.sql", "006_documents.sql")
-        for number, filename in enumerate(migrations, start=1):
+        for number, filename in enumerate(MIGRATIONS, start=1):
             if number > version:
                 migration = Path(app.root_path) / "migrations" / filename
                 for statement in migration.read_text().split(";"):
@@ -1144,3 +1151,204 @@ def document_file(doc_id, revision):
                          download_name=entry["filename"], as_attachment=not preview, conditional=False)
     response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'; frame-ancestors 'none'"
     return response
+
+
+@app.get("/search")
+def search():
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    query = request.args.get("q", "").strip()[:120]
+    results = []
+    if query:
+        connection = db()
+        task_filter = " AND " + ASSIGNED_TO.replace("?", ":owner") if account["role"] != "admin" else ""
+        params = {"query": query, "owner": account["id"]}
+        tasks = connection.execute(
+            TASK_SELECT + """ WHERE (instr(lower(title), lower(:query)) > 0
+               OR instr(lower(printf('TASK-%05d', tasks.id)), lower(:query)) > 0
+               OR instr(lower(projects.name), lower(:query)) > 0)""" + task_filter + " ORDER BY tasks.id DESC LIMIT 25",
+            params,
+        ).fetchall()
+        results.extend(("Task", task["title"], task["project_name"], url_for("task_detail", task_id=task["id"])) for task in tasks)
+        if account["role"] == "admin":
+            projects = connection.execute(
+                PROJECT_SELECT + """ WHERE instr(lower(projects.name), lower(:query)) > 0
+                   OR instr(lower(clients.name), lower(:query)) > 0
+                   OR instr(lower(printf('TREF-%05d', projects.id)), lower(:query)) > 0
+                   ORDER BY projects.id DESC LIMIT 25""", params,
+            ).fetchall()
+            results.extend(("Project", item["name"], item["client_name"], url_for("project_detail", project_id=item["id"]))
+                           for item in projects)
+            employees = connection.execute(
+                """SELECT id, name, designation FROM employees WHERE instr(lower(name), lower(:query)) > 0
+                   OR instr(lower(printf('EMP-%05d', id)), lower(:query)) > 0 ORDER BY name LIMIT 25""", params,
+            ).fetchall()
+            results.extend(("Employee", item["name"], item["designation"], url_for("employee_form", employee_id=item["id"]))
+                           for item in employees)
+            clients = connection.execute(
+                "SELECT id, name FROM clients WHERE instr(lower(name), lower(:query)) > 0 ORDER BY name LIMIT 25", params,
+            ).fetchall()
+            results.extend(("Client", item["name"], "", url_for("client_form", client_id=item["id"])) for item in clients)
+            for table, kind, label in (("payments", "payment", "Payment"), ("expenses", "expense", "Expense")):
+                records = connection.execute(
+                    f"""SELECT id, reference, mode FROM {table}
+                        WHERE instr(lower(reference), lower(:query)) > 0
+                        OR instr(lower(mode), lower(:query)) > 0"""
+                    + (" OR instr(lower(upi_id), lower(:query)) > 0" if kind == "payment"
+                       else " OR instr(lower(description), lower(:query)) > 0")
+                    + " ORDER BY id DESC LIMIT 25", params,
+                ).fetchall()
+                results.extend((label, item["reference"] or f"{label} #{item['id']}", item["mode"],
+                                url_for("finance_form", kind=kind, entry_id=item["id"])) for item in records)
+        document_filter = (
+            " AND EXISTS (SELECT 1 FROM tasks WHERE tasks.id = documents.task_id AND "
+            + ASSIGNED_TO.replace("?", ":owner") + ")" if account["role"] != "admin" else ""
+        )
+        matches = connection.execute(
+            """SELECT id, title, category FROM documents WHERE instr(lower(title), lower(:query)) > 0"""
+            + document_filter + " ORDER BY id DESC LIMIT 25", params,
+        ).fetchall()
+        results.extend(("Document", item["title"], item["category"], url_for("document_detail", doc_id=item["id"]))
+                       for item in matches)
+    return page("search.html", account=account, query=query, results=results)
+
+
+@app.get("/reminders")
+def reminders():
+    account = current_account()
+    if account is None:
+        return redirect(url_for("sign_in"))
+    connection = db()
+    today = company_today()
+    end = (today + timedelta(days=30)).isoformat()
+    admin = account["role"] == "admin"
+    task_filter, params = ("", ()) if admin else (" AND " + ASSIGNED_TO, (account["id"],))
+    tasks = connection.execute(
+        TASK_SELECT + " WHERE tasks.status <> 'Completed' AND due_date <= ?" + task_filter
+        + " ORDER BY due_date, tasks.id", (end, *params),
+    ).fetchall()
+    projects, milestones, updates = [], [], []
+    if admin:
+        projects = connection.execute(
+            PROJECT_SELECT + """ WHERE projects.status IN ('Planned', 'Active') AND expected_end_date <= ?
+            ORDER BY expected_end_date, projects.id""", (end,),
+        ).fetchall()
+        milestones = connection.execute(
+            """SELECT m.*, p.name AS project_name FROM milestone_balances m JOIN projects p ON p.id = m.project_id
+               WHERE m.due > 0 AND m.due_on <= ? ORDER BY m.due_on, m.id""", (end,),
+        ).fetchall()
+        updates = connection.execute(
+            """SELECT h.task_id, t.title, h.status, h.progress, h.created_at, a.username
+               FROM task_history h JOIN tasks t ON t.id = h.task_id
+               LEFT JOIN accounts a ON a.id = h.actor_id
+               WHERE h.event = 'Progress updated' ORDER BY h.id DESC LIMIT 20"""
+        ).fetchall()
+    return page("reminders.html", account=account, today=today.isoformat(), tasks=tasks,
+                projects=projects, milestones=milestones, updates=updates)
+
+
+@app.get("/reports")
+@admin_required
+def reports():
+    slug = request.args.get("report", "income")
+    if slug not in REPORTS:
+        abort(404)
+    connection = db()
+    _, raw_keys, _, raw_filters = REPORTS[slug]
+    supported = raw_filters.split()
+    filter_choices = {
+        "project": connection.execute("SELECT id, name FROM projects ORDER BY name, id").fetchall(),
+        "client": connection.execute("SELECT id, name FROM clients ORDER BY name, id").fetchall(),
+        "employee": connection.execute("SELECT id, name FROM employees ORDER BY name, id").fetchall(),
+    }
+    statuses = {"task_status": TASK_STATUSES, "category": EXPENSE_CATEGORIES,
+                "payment_status": ("Paid", "Overdue", "Due today", "Upcoming")}
+    values, errors = {}, {}
+    for key in supported:
+        if key == "date":
+            for field in ("start", "end"):
+                values[field] = request.args.get(field, "")
+                validate_date(values, errors, field)
+            if values["start"] and values["end"] and values["end"] < values["start"]:
+                errors.setdefault("end", "End date must be on or after start date.")
+        else:
+            values[key] = request.args.get(key, "")
+            allowed = {str(row["id"]) for row in filter_choices[key]} if key in filter_choices else statuses[key]
+            if values[key] and values[key] not in allowed:
+                errors[key] = "Choose an available filter value."
+    all_keys = raw_keys.split()
+    selected = set(request.args.getlist("column")) if "columns_set" in request.args else set(all_keys)
+    keys = [key for key in all_keys if key in selected]
+    if not keys:
+        errors["column"] = "Select at least one column."
+    title, rows = REPORTS[slug][0], []
+    if not errors:
+        title, _, rows = report_rows(connection, slug, {key: value for key, value in values.items() if value},
+                                     company_today().isoformat())
+        export = request.args.get("export")
+        if export:
+            if export not in ("csv", "xlsx", "pdf"):
+                abort(400)
+            content, mime_type = make_export(export, title, keys, rows)
+            return send_file(content, mimetype=mime_type, as_attachment=True,
+                             download_name=f"tref-{slug}.{export}")
+    return page("reports.html", account=g.account, reports=REPORTS, slug=slug, title=title,
+                all_keys=all_keys, keys=keys, labels=COLUMN_LABELS, rows=rows[:50], row_count=len(rows),
+                supported=supported, choices=filter_choices, status_choices=statuses,
+                values=values, errors=errors, display_value=display_value), 422 if errors else 200
+
+
+def check_backup(connection):
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
+    expected = {"accounts", "sessions", "clients", "projects", "employees", "tasks",
+                "payments", "expenses", "documents", "document_revisions"}
+    if version != len(MIGRATIONS) or not expected <= tables:
+        raise click.ClickException("Choose a TREF database from this application version.")
+    if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+        raise click.ClickException("The database integrity check failed.")
+
+
+@app.cli.command("backup-db")
+@click.argument("destination", type=click.Path(path_type=Path, dir_okay=False))
+def backup_database(destination):
+    """Create a consistent SQLite backup, including document revisions."""
+    if not DATABASE.is_file():
+        raise click.ClickException("Initialize the database before making a backup.")
+    destination = destination.resolve()
+    try:
+        descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError as error:
+        raise click.ClickException("The backup destination already exists.") from error
+    os.close(descriptor)
+    try:
+        with closing(sqlite3.connect(DATABASE)) as source, closing(sqlite3.connect(destination)) as backup:
+            source.backup(backup)
+            check_backup(backup)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    click.echo(f"Backup created at {destination}.")
+
+
+@app.cli.command("restore-db")
+@click.argument("source_path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.confirmation_option(prompt="Restore this backup into the configured database? Stop the server before continuing.")
+def restore_database(source_path):
+    """Restore a verified TREF backup while the web server is stopped."""
+    if source_path.resolve() == DATABASE.resolve():
+        raise click.ClickException("Choose a backup separate from the live database.")
+    DATABASE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=DATABASE.parent) as staging_dir:
+        staged_path = Path(staging_dir) / "restore.sqlite3"
+        with closing(sqlite3.connect(source_path.resolve().as_uri() + "?mode=ro", uri=True)) as source,              closing(sqlite3.connect(staged_path)) as staged:
+            source.backup(staged)
+            check_backup(staged)
+            with staged:
+                staged.execute("DELETE FROM sessions")
+                staged.execute("DELETE FROM login_attempts")
+            DATABASE.touch(mode=0o600, exist_ok=True)
+            with closing(sqlite3.connect(DATABASE)) as destination:
+                staged.backup(destination)
+    click.echo("Database restored. Existing sessions have been cleared.")

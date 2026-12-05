@@ -11,6 +11,7 @@
       <a href="{{ url_for('employees') }}"{% if request.endpoint in ('employees', 'employee_form') %} aria-current="page"{% endif %}>Employees</a>
       <a href="{{ url_for('finance') }}"{% if request.endpoint in ('finance', 'finance_form') %} aria-current="page"{% endif %}>Finance</a>
       <a href="{{ url_for('documents') }}"{% if request.endpoint.startswith('document') %} aria-current="page"{% endif %}>Documents</a>
+      <a href="{{ url_for('reports') }}"{% if request.endpoint == 'reports' %} aria-current="page"{% endif %}>Reports</a>
       {% if request.endpoint == 'dashboard' %}
       <a href="#deadlines">Deadlines</a>
       <a href="#activity">Account activity</a>
@@ -18,6 +19,7 @@
       {% else %}
       <a href="{{ url_for('my_tasks') }}"{% if request.endpoint == 'my_tasks' %} aria-current="page"{% endif %}>My tasks</a>
       {% endif %}
+      <a href="{{ url_for('reminders') }}"{% if request.endpoint == 'reminders' %} aria-current="page"{% endif %}>Reminders</a>
     </nav>
     <div class="identity"><span class="avatar" aria-hidden="true">{{ account.username[0] | upper }}</span>
       <span><strong>{{ account.username }}</strong><small>{{ "Administrator" if account.role == "admin" else "Employee" }}</small></span>
@@ -25,7 +27,10 @@
   </aside>
   <main class="content" id="overview">
     <header class="toolbar">
-      <span class="eyebrow">Company workspace</span>
+      <form class="workspace-search" method="get" action="{{ url_for('search') }}" role="search">
+        <input type="search" name="q" aria-label="Search workspace" placeholder="Search workspace" value="{{ query if request.endpoint == 'search' else '' }}" maxlength="120" required>
+        <button class="quiet" type="submit">Search</button>
+      </form>
       <div class="actions">
         <button class="quiet" data-theme-toggle type="button">Light mode</button>
         <form method="post" action="{{ url_for('sign_out') }}">

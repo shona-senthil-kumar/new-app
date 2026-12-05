@@ -1,0 +1,18 @@
+{% extends "admin.html" %}
+{% block title %}Search{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Search</h1></header>
+<section class="panel">
+  {% if query %}
+  <h2>Results for “{{ query }}”</h2>
+  <ul class="record-list">
+    {% for kind, title, detail, link in results %}
+    <li><span><a href="{{ link }}">{{ title }}</a>{% if detail %}<small class="task-meta">{{ detail }}</small>{% endif %}</span>
+      <span class="status">{{ kind }}</span></li>
+    {% else %}<li>No matching records.</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">Enter a name, ID, or reference in the search field.</p>
+  {% endif %}
+</section>
+{% endblock %}
