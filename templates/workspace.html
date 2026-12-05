@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Workspace{% endblock %}
+{% block body %}
+<main class="workspace">
+  <header><div class="brand"><span class="mark" aria-hidden="true"></span>Datum</div>
+    <form method="post" action="{{ url_for('sign_out') }}">
+      <input type="hidden" name="form_token" value="{{ form_token }}">
+      <button type="submit">Sign out</button>
+    </form>
+  </header>
+  <section class="welcome">
+    <h1>Your workspace</h1>
+    <p>Signed in as <strong>{{ account.email }}</strong> ({{ account.role | capitalize }}).</p>
+  </section>
+</main>
+{% endblock %}

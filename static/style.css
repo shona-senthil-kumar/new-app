@@ -1,0 +1,107 @@
+:root {
+  color-scheme: light dark;
+  --paper: #f7f7f2;
+  --ink: #172620;
+  --muted: #53625a;
+  --field: #fff;
+  --border: #a7b1a8;
+  --action: #174738;
+  --action-text: #fff;
+  --error: #9a2c25;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #17231f;
+    --ink: #f1f4ef;
+    --muted: #b6c7be;
+    --field: #20312a;
+    --border: #71877c;
+    --action: #c5e7d7;
+    --action-text: #152f24;
+    --error: #ffada6;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+.sign-in { display: grid; grid-template-columns: 0.95fr 1.05fr; min-height: 100svh; }
+.visual {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: clamp(24px, 5vw, 72px);
+  background-color: #102b26;
+  background-image: linear-gradient(135deg, #28564990, transparent 75%);
+  color: #f3f6ee;
+}
+.brand { display: flex; align-items: center; gap: 13px; font: 600 27px Georgia, serif; letter-spacing: -.04em; }
+.mark { display: inline-block; width: 23px; height: 23px; border: 2px solid currentColor; transform: rotate(45deg); position: relative; }
+.mark::after { content: ""; position: absolute; inset: 4px; border: 1px solid currentColor; }
+.drawing { display: grid; place-items: center; padding: 48px 0; }
+.drawing-frame {
+  display: grid;
+  place-items: center;
+  width: min(100%, 490px);
+  aspect-ratio: 1.05;
+  border: 1px solid #a8dac047;
+  background-size: 20px 20px;
+  background-image: linear-gradient(to right, #b1ddc622 1px, transparent 1px),
+    linear-gradient(to bottom, #b1ddc622 1px, transparent 1px);
+}
+.plan {
+  width: 68%;
+  height: 64%;
+  border: 6px double #c7e8d5;
+  transform: rotate(-13deg);
+  position: relative;
+  outline: 1px dashed #a8dac095;
+  outline-offset: 24px;
+  background: #133b31b8;
+}
+.room { position: absolute; border: 4px double #afdbbf; }
+.north { top: 0; left: 0; width: 52%; height: 32%; border-top: 0; border-left: 0; }
+.west { top: 32%; left: 0; width: 30%; height: 43%; border-left: 0; }
+.east { right: 0; top: 0; width: 36%; height: 66%; border-top: 0; border-right: 0; }
+.south { bottom: 0; left: 0; width: 70%; height: 25%; border-left: 0; border-bottom: 0; }
+.stair { position: absolute; top: 41%; left: 38%; width: 17%; height: 27%; border: 1px solid #afdbbf; background: repeating-linear-gradient(#afdbbf 0 1px, transparent 1px 8px); }
+.visual-caption { margin: 0; color: #c6dcd2; font-size: 14px; letter-spacing: .07em; }
+.access { display: grid; place-items: center; padding: clamp(24px, 5vw, 72px); }
+.access-content { width: min(100%, 410px); }
+h1 { margin: 0; font: 500 clamp(44px, 6vw, 72px)/1 Georgia, serif; letter-spacing: -.06em; }
+.intro { color: var(--muted); line-height: 1.6; margin: 16px 0 34px; }
+label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+input:not([type=hidden]), button { font: inherit; min-height: 49px; border-radius: 8px; }
+input:not([type=hidden]) {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  background: var(--field);
+  color: var(--ink);
+  margin-bottom: 20px;
+}
+button {
+  padding: 12px 20px;
+  border: 0;
+  background: var(--action);
+  color: var(--action-text);
+  font-weight: 650;
+  cursor: pointer;
+}
+.access button { display: flex; justify-content: space-between; width: 100%; align-items: center; }
+button:hover { filter: brightness(1.15); }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 3px; }
+.help { margin-top: 28px; font-size: 14px; color: var(--muted); }
+.error { color: var(--error); font-size: 14px; }
+.workspace { max-width: 1200px; margin: auto; padding: clamp(24px, 5vw, 64px); }
+.workspace header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.welcome { margin: 90px 0; overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+  .sign-in { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .visual { grid-template-rows: auto auto; gap: 14px; }
+  .drawing { display: none; }
+  .access { align-items: start; padding-top: 44px; }
+}
