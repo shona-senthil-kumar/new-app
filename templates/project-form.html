@@ -1,0 +1,47 @@
+{% extends "admin.html" %}
+{% from "_fields.html" import input, options, field_error %}
+{% block title %}{{ "Edit project" if project_id else "New project" }}{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>{{ "Edit project" if project_id else "New project" }}</h1></header>
+{% if not clients %}
+<div class="panel empty edit-form">
+  <p>Register a client before adding their project.</p>
+  <p><a class="primary" href="{{ url_for('client_form', **{'from': 'project'}) }}">Add client</a></p>
+</div>
+{% else %}
+<form method="post" class="panel edit-form">
+  <input type="hidden" name="form_token" value="{{ form_token }}">
+  {% if errors %}<p class="error" role="alert">Check the highlighted fields.</p>{% endif %}
+  <div class="form-grid">
+    {{ input("name", "Project name", values, errors, required=true, max=140) }}
+    <div class="form-field">
+      <label for="client_id">Client</label>
+      <select name="client_id" id="client_id" required
+        {% if errors.get("client_id") %}aria-invalid="true" aria-describedby="client_id-error"{% endif %}>
+        <option value="">Select a client</option>
+        {% for id, client in clients.items() %}
+          <option value="{{ id }}"{% if values.get("client_id") == id %} selected{% endif %}>{{ client.name }}{% if client.email or client.phone %} · {{ client.email or client.phone }}{% endif %}</option>
+        {% endfor %}
+      </select>
+      {{ field_error("client_id", errors) }}
+    </div>
+    {{ input("location", "Site location", values, errors, required=true, max=180) }}
+    {{ options("project_type", "Project type", types, values, errors) }}
+    {{ options("status", "Status", statuses, values, errors) }}
+    {{ input("contract_amount", "Contract value (INR)", values, errors, max=15) }}
+    {{ input("start_date", "Start date", values, errors, type="date") }}
+    {{ input("expected_end_date", "Expected completion", values, errors, type="date") }}
+    <div class="form-field full-width">
+      <label for="scope">Scope of work</label>
+      <textarea id="scope" name="scope" rows="5" maxlength="2000"
+        {% if errors.get("scope") %}aria-invalid="true" aria-describedby="scope-error"{% endif %}>{{ values.get("scope", "") }}</textarea>
+      {{ field_error("scope", errors) }}
+    </div>
+  </div>
+  <div class="actions">
+    <button class="primary" type="submit">Save project</button>
+    <a class="quiet" href="{{ url_for('project_detail', project_id=project_id) if project_id else url_for('projects') }}">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

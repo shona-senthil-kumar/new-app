@@ -1,0 +1,26 @@
+{% macro input(name, label, values, errors, type="text", required=false, max=0) %}
+<div class="form-field">
+  <label for="{{ name }}">{{ label }}</label>
+  <input id="{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ values.get(name) or '' }}"
+    {% if required %}required{% endif %}{% if max %} maxlength="{{ max }}"{% endif %}
+    {% if name == "contract_amount" %}inputmode="decimal"{% endif %}
+    {% if errors.get(name) %}aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+  {{ field_error(name, errors) }}
+</div>
+{% endmacro %}
+{% macro field_error(name, errors) %}
+{% if errors.get(name) %}<p class="error" id="{{ name }}-error">{{ errors[name] }}</p>{% endif %}
+{% endmacro %}
+{% macro options(name, label, choices, values, errors) %}
+<div class="form-field">
+  <label for="{{ name }}">{{ label }}</label>
+  <select id="{{ name }}" name="{{ name }}" required
+    {% if errors.get(name) %}aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+    <option value="">Select {{ label | lower }}</option>
+    {% for choice in choices %}
+      <option{% if values.get(name) == choice %} selected{% endif %}>{{ choice }}</option>
+    {% endfor %}
+  </select>
+  {{ field_error(name, errors) }}
+</div>
+{% endmacro %}

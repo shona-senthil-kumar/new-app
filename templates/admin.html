@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="dashboard">
+  <aside class="sidebar">
+    {% include "_brand.html" %}
+    <nav aria-label="Dashboard">
+      <a href="{{ url_for('dashboard') }}"{% if request.endpoint == 'dashboard' %} aria-current="page"{% endif %}>Overview</a>
+      <a href="{{ url_for('projects') }}"{% if request.endpoint in ('projects', 'project_detail', 'project_form') %} aria-current="page"{% endif %}>Projects</a>
+      <a href="{{ url_for('clients') }}"{% if request.endpoint in ('clients', 'client_form') %} aria-current="page"{% endif %}>Clients</a>
+      {% if request.endpoint == 'dashboard' %}
+      <a href="#deadlines">Deadlines</a>
+      <a href="#activity">Account activity</a>
+      {% endif %}
+    </nav>
+    <div class="identity"><span class="avatar" aria-hidden="true">{{ account.username[0] | upper }}</span>
+      <span><strong>{{ account.username }}</strong><small>Administrator</small></span>
+    </div>
+  </aside>
+  <main class="content" id="overview">
+    <header class="toolbar">
+      <span class="eyebrow">Company workspace</span>
+      <div class="actions">
+        <button class="quiet" data-theme-toggle type="button">Light mode</button>
+        <form method="post" action="{{ url_for('sign_out') }}">
+          <input type="hidden" name="form_token" value="{{ form_token }}">
+          <button class="quiet" type="submit">Sign out</button>
+        </form>
+      </div>
+    </header>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

@@ -1,57 +1,54 @@
-{% extends "base.html" %}
+{% extends "admin.html" %}
 {% block title %}Dashboard{% endblock %}
-{% block body %}
-<div class="dashboard">
-  <aside class="sidebar">
-    {% include "_brand.html" %}
-    <nav aria-label="Dashboard">
-      <a href="#overview" aria-current="page">Overview</a>
-      <a href="#projects">Projects</a>
-      <a href="#deadlines">Deadlines</a>
-      <a href="#activity">Account activity</a>
-    </nav>
-    <div class="identity"><span class="avatar" aria-hidden="true">{{ account.username[0] | upper }}</span>
-      <span><strong>{{ account.username }}</strong><small>Administrator</small></span>
-    </div>
-  </aside>
-  <main class="content" id="overview">
-    <header class="toolbar">
-      <span class="eyebrow">Company workspace</span>
-      <div class="actions">
-        <button class="quiet" data-theme-toggle type="button">Light mode</button>
-        <form method="post" action="{{ url_for('sign_out') }}">
-          <input type="hidden" name="form_token" value="{{ form_token }}">
-          <button class="quiet" type="submit">Sign out</button>
-        </form>
-      </div>
-    </header>
+{% block content %}
     <section class="dashboard-hero">
       <p class="eyebrow">Design &amp; construction</p>
       <h1>Dashboard</h1>
       <p>Project delivery, deadlines, and company finances.</p>
     </section>
     <dl class="metrics">
-      {% for label, description in [
-        ("Active projects", "Projects"),
-        ("Tasks due", "Work allocation"),
-        ("Payments received", "Finance"),
-        ("Outstanding balance", "Finance")
+      {% for label, value in [
+        ("Total projects", totals.values() | sum),
+        ("Active projects", totals["Active"]),
+        ("Completed projects", totals["Completed"]),
+        ("Projects on hold", totals["On hold"]),
+        ("Total contract value", contract_total | money)
       ] %}
+        <div class="metric"><dt>{{ label }}</dt><dd class="metric-value">{{ value }}</dd></div>
+      {% endfor %}
+      {% for label in ("Tasks due", "Payments received", "Outstanding balance") %}
         <div class="metric">
           <dt>{{ label }}</dt>
           <dd class="metric-value" aria-label="Data unavailable">—</dd>
-          <dd class="metric-source">{{ description }} · awaiting setup</dd>
+          <dd class="metric-source">Awaiting setup</dd>
         </div>
       {% endfor %}
     </dl>
     <div class="dashboard-grid">
       <section class="panel" id="projects">
-        <h2>Project overview</h2>
-        <div class="empty"><p>Project registration is the next build step.</p></div>
+        <div class="panel-heading">
+          <h2>Project overview</h2>
+          <a class="quiet" href="{{ url_for('projects') }}">View projects</a>
+        </div>
+        <ul class="record-list">
+          {% for project in recent %}
+            <li><a href="{{ url_for('project_detail', project_id=project.id) }}">{{ project.name }}</a>
+                <span class="status">{{ project.status }}</span></li>
+          {% else %}
+            <li><a href="{{ url_for('project_form') }}">Register your first project</a></li>
+          {% endfor %}
+        </ul>
       </section>
       <section class="panel" id="deadlines">
         <h2>Upcoming deadlines</h2>
-        <div class="empty"><p>Task and payment deadlines will appear once those modules are connected.</p></div>
+        <ul class="record-list">
+          {% for project in deadlines %}
+            <li><a href="{{ url_for('project_detail', project_id=project.id) }}">{{ project.name }}</a>
+                <time datetime="{{ project.expected_end_date }}">{{ project.expected_end_date }}</time></li>
+          {% else %}
+            <li>No project completions scheduled in the next 30 days.</li>
+          {% endfor %}
+        </ul>
       </section>
       <section class="panel activity" id="activity">
         <h2>Account activity</h2>
@@ -65,6 +62,4 @@
         </ul>
       </section>
     </div>
-  </main>
-</div>
 {% endblock %}

@@ -1,0 +1,33 @@
+{% extends "admin.html" %}
+{% block title %}{{ project.name }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('projects') }}">← All projects</a>
+<header class="page-heading">
+  <div><p class="eyebrow">{{ project.id | project_code }}</p><h1>{{ project.name }}</h1></div>
+  <a class="primary" href="{{ url_for('project_form', project_id=project.id) }}">Edit project</a>
+</header>
+<div class="dashboard-grid">
+  <section class="panel">
+    <div class="panel-heading"><h2>Project details</h2><span class="status">{{ project.status }}</span></div>
+    <dl class="details">
+      <div><dt>Site location</dt><dd>{{ project.location }}</dd></div>
+      <div><dt>Project type</dt><dd>{{ project.project_type }}</dd></div>
+      <div><dt>Start date</dt><dd>{{ project.start_date or '—' }}</dd></div>
+      <div><dt>Expected completion</dt><dd>{{ project.expected_end_date or '—' }}</dd></div>
+      <div><dt>Contract value</dt><dd>{{ project.contract_paise | money }}</dd></div>
+    </dl>
+  </section>
+  <section class="panel">
+    <div class="panel-heading"><h2>Client</h2><a class="quiet" href="{{ url_for('client_form', client_id=project.client_id) }}">Edit client</a></div>
+    <dl class="details">
+      <div><dt>Name</dt><dd>{{ project.client_name }}</dd></div>
+      <div><dt>Email</dt><dd>{{ project.client_email or '—' }}</dd></div>
+      <div><dt>Phone</dt><dd>{{ project.client_phone or '—' }}</dd></div>
+    </dl>
+  </section>
+  <section class="panel full-width">
+    <h2>Scope of work</h2>
+    <p class="scope">{{ project.scope or "No scope recorded." }}</p>
+  </section>
+</div>
+{% endblock %}

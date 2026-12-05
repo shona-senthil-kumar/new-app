@@ -27,7 +27,7 @@ The first migration creates accounts, expiring sessions, sign-in attempt counter
 
 1. **Authentication and database** — Sign-in, sign-out, administrator creation, account roles, protected workspace, and audit history.
 2. **Dashboard and navigation** — Protected admin overview, dashboard sections, and empty states.
-3. **Clients and projects** — Add clients, projects, and project detail pages.
+3. **Clients and projects** — Register and edit clients and projects, filter the project list, and review project metrics and scheduled completions.
 4. **Employees and tasks** — Connect employee profiles to accounts, add assignments and review history, and build the employee workspace.
 5. **Finances and expenses** — Add milestones, payments, expenses, and project totals.
 6. **Documents** — Add uploads, secure downloads, and revision history.

@@ -1,0 +1,19 @@
+{% extends "admin.html" %}
+{% from "_fields.html" import input %}
+{% block title %}{{ "Edit client" if editing else "Add client" }}{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>{{ "Edit client" if editing else "Add client" }}</h1></header>
+<form method="post" class="panel edit-form">
+  <input type="hidden" name="form_token" value="{{ form_token }}">
+  {% if errors %}<p class="error" role="alert">Check the highlighted fields.</p>{% endif %}
+  <div class="form-grid">
+    {{ input("name", "Client name", values, errors, required=true, max=120) }}
+    {{ input("email", "Email", values, errors, type="email", max=254) }}
+    {{ input("phone", "Phone", values, errors, type="tel", max=40) }}
+  </div>
+  <div class="actions">
+    <button class="primary" type="submit">Save client</button>
+    <a class="quiet" href="{{ url_for('project_form' if from_project else 'clients') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

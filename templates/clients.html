@@ -1,0 +1,23 @@
+{% extends "admin.html" %}
+{% block title %}Clients{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Clients</h1>
+  <a class="primary" href="{{ url_for('client_form') }}">Add client</a>
+</header>
+{% if clients %}
+<div class="table-scroll panel">
+  <table>
+    <thead><tr><th scope="col">Client</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Action</th></tr></thead>
+    <tbody>
+      {% for client in clients %}
+        <tr><th scope="row">{{ client.name }}</th><td>{{ client.email or '—' }}</td><td>{{ client.phone or '—' }}</td>
+          <td><a href="{{ url_for('client_form', client_id=client.id) }}" aria-label="Edit {{ client.name }}">Edit</a></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="panel empty"><p>No clients yet. Add a client to start registering their projects.</p></div>
+{% endif %}
+{% endblock %}
